@@ -1,0 +1,25 @@
+# STM32 stuff
+firmware/build/
+*.elf
+*.hex
+*.bin
+*.map
+*.o
+*.d
+*.su
+*.lst
+
+# temp files CubeMX
+.mxproject
+*.bak
+*.dmp
+
+# VS Code stuff
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.tmp
+
+# stm F411 backup
+/firmware_411_backup
