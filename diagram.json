@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "author": "Olexandr Andreev",
+  "editor": "wokwi",
+  "parts": [
+    {
+      "type": "board-st-nucleo-c031c6",
+      "id": "nucleo",
+      "top": -8.77,
+      "left": 171.82,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "btn1",
+      "top": 243.4,
+      "left": 67.4,
+      "rotate": 180,
+      "attrs": { "color": "green", "xray": "1" }
+    },
+    { "type": "wokwi-mpu6050", "id": "imu1", "top": -82.58, "left": 261.52, "attrs": {} },
+    { "type": "wokwi-potentiometer", "id": "pot1", "top": 104.3, "left": 57.4, "attrs": {} },
+    { "type": "wokwi-logic-analyzer", "id": "logic1", "top": 115.55, "left": 480, "attrs": {} }
+  ],
+  "connections": [
+    [ "$serialMonitor:TX", "nucleo:PA3", "", [] ],
+    [ "$serialMonitor:RX", "nucleo:PA2", "", [] ],
+    [ "pot1:VCC", "nucleo:3V3.2", "red", [ "v9.6", "h85.6" ] ],
+    [ "pot1:SIG", "nucleo:PA0", "green", [ "v0" ] ],
+    [ "pot1:GND", "nucleo:GND.5", "black", [ "v0" ] ],
+    [ "imu1:VCC", "nucleo:3V3.2", "red", [ "v-9.6", "h-172.72", "v268.8" ] ],
+    [ "imu1:GND", "nucleo:GND.5", "black", [ "v-19.2", "h-172.72", "v297.6" ] ],
+    [ "imu1:SCL", "nucleo:PB8", "green", [ "v-28.8", "h124.88", "v230.4" ] ],
+    [ "imu1:SDA", "nucleo:PB9", "green", [ "v-38.4", "h144.08", "v249.6" ] ],
+    [ "btn1:1.l", "nucleo:PA4", "green", [ "h9.6", "v-19.2" ] ],
+    [ "logic1:GND", "nucleo:GND.5", "black", [ "h-9.6", "v115.2", "h-230.4", "v-115.2" ] ],
+    [ "logic1:D0", "nucleo:PB8", "green", [ "h0" ] ],
+    [ "logic1:D1", "nucleo:PB9", "green", [ "h0" ] ],
+    [ "btn1:2.r", "nucleo:GND.5", "black", [ "v-38.6", "h-0.2", "v-19.2" ] ]
+  ],
+  "dependencies": {}
+}
