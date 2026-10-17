@@ -274,7 +274,7 @@ int main(void)
       // Temp C*
       printf("Temperature C: ");
       PrintTemperatureC(data.temperature);
-      printf("\r\n\n");
+      printf("\r\n\r\n");
     }
     else
     {
