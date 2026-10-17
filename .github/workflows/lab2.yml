@@ -42,3 +42,14 @@ jobs:
 
       - name: Run host unit tests
         run: make test
+
+  architecture-check:
+    name: Firmware Architecture Check
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check architecture rules
+        run: make arch-check
