@@ -1,0 +1,44 @@
+
+name: Lab 2 Build and Tests
+
+on:
+  push:
+    branches:
+      - lab2
+
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  firmware-build:
+    name: STM32 Firmware Build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build STM32 Docker image
+        run: |
+          docker build \
+            -t stm32-build \
+            -f .github/ci/Dockerfile.stm32 \
+            .
+
+      - name: Build firmware
+        run: make build
+
+  unit-tests:
+    name: MPU6050 Host Unit Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run host unit tests
+        run: make test
