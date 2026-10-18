@@ -198,6 +198,48 @@ static void test_read_all(void)
     PASS();
 }
 
+static void test_read_all_pulseview_capture(void)
+{
+    printf("test_read_all_pulseview_capture: ");
+    reset_mock();
+
+    // 14 bytes decoded from I2C PulseView
+    // MPU6050 regs 0x3B - 0x48.
+    const uint8_t captured_data[14] = {
+        0x80, 0x00,  // Accel X = -32768
+        0x80, 0x00,  // Accel Y = -32768
+        0x80, 0x00,  // Accel Z = -32768
+        0xFE, 0xC4,  // Tempe = -316
+        0x80, 0x12,  // Gyro X = -32750
+        0x80, 0x12,  // Gyro Y = -32750
+        0x80, 0x12   // Gyro Z = -32750
+    };
+
+    memcpy(mock_data, captured_data, sizeof(captured_data));
+
+    MPU6050_Data_t data = {0};
+
+    CHECK(MPU6050_ReadAll(&data) == 1);
+    CHECK(read_calls == 1);
+
+    CHECK(data.accel.x == -32768);
+    CHECK(data.accel.y == -32768);
+    CHECK(data.accel.z == -32768);
+
+    CHECK(data.temperature == -316);
+
+    CHECK(data.gyro.x == -32750);
+    CHECK(data.gyro.y == -32750);
+    CHECK(data.gyro.z == -32750);
+
+    CHECK(MPU6050_RawToG(data.accel.x) == -2.0f);
+    CHECK(MPU6050_RawToG(data.accel.y) == -2.0f);
+    CHECK(MPU6050_RawToG(data.accel.z) == -2.0f);
+
+    PASS();
+}
+
+
 static void test_read_all_failure(void)
 {
     printf("test_read_all_failure: ");
@@ -246,6 +288,7 @@ int main(void)
     test_read_failure();
     test_write_failure();
     test_read_all();
+    test_read_all_pulseview_capture();
     test_read_all_failure();
     test_null_pointers();
     test_accel_conversion();
