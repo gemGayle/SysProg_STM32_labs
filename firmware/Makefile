@@ -36,6 +36,8 @@ BUILD_DIR = build
 ######################################
 # C sources
 C_SOURCES =  \
+Platform/Src/soft_i2c.c \
+Devices/Src/mpu6050.c \
 Core/Src/main.c \
 Core/Src/gpio.c \
 Core/Src/adc.c \
@@ -128,6 +130,8 @@ AS_INCLUDES =
 
 # C includes
 C_INCLUDES =  \
+-IPlatform/Inc \
+-IDevices/Inc \
 -ICore/Inc \
 -IDrivers/STM32C0xx_HAL_Driver/Inc \
 -IDrivers/STM32C0xx_HAL_Driver/Inc/Legacy \

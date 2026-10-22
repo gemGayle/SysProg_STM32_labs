@@ -27,6 +27,8 @@
 /* USER CODE BEGIN Includes */
 
 #include <stdio.h>
+#include "soft_i2c.h"
+#include "mpu6050.h"
 
 /* USER CODE END Includes */
 
@@ -49,6 +51,8 @@
 
 /* USER CODE BEGIN PV */
 
+static uint8_t mpu_ready = 0;
+
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -63,10 +67,50 @@ void SystemClock_Config(void);
 // write usart func
 int _write(int fd, char *p, int n)
 {
+    (void)fd;
+    
     HAL_UART_Transmit(&huart2, (uint8_t *)p, n, HAL_MAX_DELAY);
     return n;
 }
 
+// MPU6050 functions
+static void PrintAccelG(int16_t raw)
+{
+    int32_t milli_g = ((int32_t)raw * 1000) / 16384;
+
+    if (milli_g < 0)
+    {
+        printf("-");
+        milli_g = -milli_g;
+    }
+
+    printf("%ld.%03ld", (long)(milli_g / 1000), (long)(milli_g % 1000));
+}
+
+static void PrintFixed2(int32_t value)
+{
+    if (value < 0)
+    {
+        printf("-");
+        value = -value;
+    }
+
+    printf("%ld.%02ld", (long)(value / 100), (long)(value % 100));
+}
+
+// MPU6050 Gyro dps
+static void PrintGyroDps(int16_t raw)
+{
+    int32_t centi_dps = ((int32_t)raw * 100) / 131;
+    PrintFixed2(centi_dps);
+}
+
+// MPU6050 temperature in C*
+static void PrintTemperatureC(int16_t raw)
+{
+    int32_t centi_c = ((int32_t)raw * 100) / 340 + 3653;
+    PrintFixed2(centi_c);
+}
 /* USER CODE END 0 */
 
 /**
@@ -99,11 +143,44 @@ int main(void)
   /* Initialize all configured peripherals */
   MX_GPIO_Init();
   MX_ADC1_Init();
-  MX_I2C1_Init();
+  // MX_I2C1_Init(); //changed to SoftI2C
   MX_USART2_UART_Init();
   /* USER CODE BEGIN 2 */
 
   printf("Nucleo started!\r\n");
+  printf("MPU6050 self-test\r\n");
+
+  if(!SoftI2C_Init())
+  {
+      printf("Selftest I2C: ERROR\r\n");
+  }
+  else
+  {
+      printf("Selftest I2C: OK\r\n");
+
+      uint8_t id = 0;
+
+      if(!MPU6050_ReadID(&id))
+      {
+          printf("Selftest MPU6050 ID: ERROR\r\n");
+      }
+      else
+      {
+          printf("Selftest MPU6050 ID: OK, ID = 0x%02X\r\n", id);
+
+          if(id == 0x68 && MPU6050_Init())
+          {
+              mpu_ready = 1;
+              printf("Selftest MPU6050 Init: OK\r\n");
+          }
+          else
+          {
+              printf("Selftest MPU6050 Init: ERROR\r\n");
+          }
+      }
+  }
+
+  
 
   /* USER CODE END 2 */
 
@@ -117,50 +194,93 @@ int main(void)
   /* USER CODE BEGIN WHILE */
   while (1)
   {
-
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
-
-    //Usart2 check
-    // HAL_Delay(1000); 
-    // printf("tick %lu\r\n", HAL_GetTick());
-
+    // Read ADC
     uint32_t adc = 0;
 
-    //ADC init
-    HAL_ADC_Start(&hadc1);
-    HAL_ADC_PollForConversion(&hadc1, 100);
-    adc = HAL_ADC_GetValue(&hadc1);
-    HAL_ADC_Stop(&hadc1);
+    if (HAL_ADC_Start(&hadc1) == HAL_OK)
+    {
+        if (HAL_ADC_PollForConversion(&hadc1, 100) == HAL_OK)
+        {
+            adc = HAL_ADC_GetValue(&hadc1);
+        }
 
-    // button state
+        HAL_ADC_Stop(&hadc1);
+    }
+
+    // Read button
     GPIO_PinState button = HAL_GPIO_ReadPin(GPIOA, GPIO_PIN_4);
 
-    // button | GREEN_LED | ADC check togethr
+    // Led control 
     if (button == GPIO_PIN_RESET)
     {
-      HAL_GPIO_WritePin(GPIOA, GPIO_PIN_5, GPIO_PIN_SET);
-      printf("Button pressed | LED ON | ADC: %lu\r\n", adc);
+        HAL_GPIO_WritePin(GPIOA, GPIO_PIN_5, GPIO_PIN_SET);
     }
     else
     {
-      HAL_GPIO_WritePin(GPIOA, GPIO_PIN_5, GPIO_PIN_RESET);
-      printf("Button released | LED OFF | ADC: %lu\r\n", adc);
+        HAL_GPIO_WritePin(GPIOA, GPIO_PIN_5, GPIO_PIN_RESET);
     }
 
-    // MPU check
-    if (HAL_I2C_IsDeviceReady(&hi2c1, 0x68 << 1, 3, 100) == HAL_OK)
+    // UART output
+    printf("ADC=%lu | Button=%s | LED=%s\r\n", (unsigned long)adc, button == GPIO_PIN_RESET ? "PRESSED" : "RELEASED", button == GPIO_PIN_RESET ? "ON" : "OFF");
+
+    //Read accel
+    MPU6050_Data_t data;
+
+    if (mpu_ready && MPU6050_ReadAll(&data))
     {
-        printf("MPU6050 found\r\n");
+      // Raw accel
+      printf(
+          "Accel: X=%d Y=%d Z=%d\r\n",
+          (int)data.accel.x,
+          (int)data.accel.y,
+          (int)data.accel.z
+        );
+
+      // Accel g
+      printf("Accel_G: X=");
+      PrintAccelG(data.accel.x);
+      printf(" Y=");
+      PrintAccelG(data.accel.y);
+      printf(" Z=");
+      PrintAccelG(data.accel.z);
+      printf("\r\n");
+
+      // Gyro raw
+      printf(
+            "Gyro raw: X=%d Y=%d Z=%d\r\n",
+            (int)data.gyro.x,
+            (int)data.gyro.y,
+            (int)data.gyro.z
+          );
+
+      // Gyro dps
+      printf("Gyro dps: X=");
+      PrintGyroDps(data.gyro.x);
+
+      printf(" Y=");
+      PrintGyroDps(data.gyro.y);
+
+      printf(" Z=");
+      PrintGyroDps(data.gyro.z);
+
+      printf("\r\n");
+
+      // Raw temp
+      printf("Temperature raw: %d\r\n", (int)data.temperature);
+      
+      // Temp C*
+      printf("Temperature C: ");
+      PrintTemperatureC(data.temperature);
+      printf("\r\n\r\n");
     }
     else
     {
-        printf("MPU6050 not found\r\n");
+        printf("MPU6050 unavailable or read error\r\n");
     }
-
     HAL_Delay(2000);
-
   }
 
   /* USER CODE END 3 */

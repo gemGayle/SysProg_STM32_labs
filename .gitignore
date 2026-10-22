@@ -21,5 +21,14 @@ firmware/build/
 Thumbs.db
 *.tmp
 
+# Host test and coverage stuff
+tests/test_mpu6050
+tests/test_mpu6050_coverage
+wokwi.vcd
+*gcda
+*gcno
+*gcov
+
 # stm F411 backup
 /firmware_411_backup
+
