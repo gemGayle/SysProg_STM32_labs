@@ -53,6 +53,39 @@
 
 static uint8_t mpu_ready = 0;
 
+typedef enum
+{
+    SYSTEM_DISARMED = 0,
+    SYSTEM_ARMED = 1
+} SystemState_t;
+
+/* cached periph values */
+static uint32_t adc_value = 0;
+
+static GPIO_PinState button_state = GPIO_PIN_SET;
+static SystemState_t system_state = SYSTEM_DISARMED;
+
+static MPU6050_Data_t mpu_data;
+static uint8_t mpu_data_valid = 0;
+
+/* task periods ms */
+#define BUTTON_PERIOD_MS 10U
+#define ADC_PERIOD_MS 100U
+#define MPU_PERIOD_MS 500U
+#define UART_PERIOD_MS 2000U
+#define BUTTON_DEBOUNCE_MS 10U
+
+/* last task exec timestamps */
+static uint32_t last_button = 0;
+static uint32_t last_adc = 0;
+static uint32_t last_mpu = 0;
+static uint32_t last_uart = 0;
+
+/* Button debouncing */
+static GPIO_PinState last_raw_button = GPIO_PIN_SET;
+static uint32_t button_change_time = 0;
+static uint8_t button_press_handled = 0;
+
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -111,6 +144,132 @@ static void PrintTemperatureC(int16_t raw)
     int32_t centi_c = ((int32_t)raw * 100) / 340 + 3653;
     PrintFixed2(centi_c);
 }
+
+/* read potentiometer */
+static void adc_task(void)
+{
+  if (HAL_ADC_Start(&hadc1) == HAL_OK)
+  {
+      if (HAL_ADC_PollForConversion(&hadc1, 100) == HAL_OK)
+      {
+          adc_value = HAL_ADC_GetValue(&hadc1);
+      }
+      HAL_ADC_Stop(&hadc1);
+  }
+}
+
+/* read button and control LED */
+static void button_task(void)
+{
+    GPIO_PinState current = HAL_GPIO_ReadPin(GPIOA, GPIO_PIN_4);
+    uint32_t now = HAL_GetTick();
+
+    /* detect change of raw button signal */
+    if (current != last_raw_button)
+    {
+        button_change_time = now;
+        last_raw_button = current;
+    }
+
+    if ((uint32_t)(now - button_change_time) >= BUTTON_DEBOUNCE_MS)
+    {
+        if (current == GPIO_PIN_RESET && !button_press_handled)
+        {
+            button_press_handled = 1;
+
+            system_state = (system_state == SYSTEM_DISARMED) ? SYSTEM_ARMED : SYSTEM_DISARMED;
+            printf("SYSTEM STATE: %s\r\n", system_state == SYSTEM_ARMED ? "ARMED" : "DISARMED");
+        }
+
+        if (current == GPIO_PIN_SET)
+        {
+            button_press_handled = 0;
+        }
+
+        button_state = current;
+    }
+
+    /* indicate armed state */
+    HAL_GPIO_WritePin(GPIOA, GPIO_PIN_5, system_state == SYSTEM_ARMED ? GPIO_PIN_SET : GPIO_PIN_RESET);
+}
+
+/* read mpu6050 & save last valid measurement*/
+static void mpu_task(void)
+{
+  if (!mpu_ready)
+  {
+      mpu_data_valid = 0;
+      return;
+  }
+
+  if (MPU6050_ReadAll(&mpu_data))
+  {
+      mpu_data_valid = 1;
+  }
+  else
+  {
+      mpu_data_valid = 0;
+  }
+}
+
+/* print curr sys measurements */
+static void uart_report_task(void)
+{
+  printf("System: %s\r\n",system_state == SYSTEM_ARMED ? "ARMED" : "DISARMED");
+
+    printf(
+        "ADC=%lu | Button=%s | LED=%s\r\n",
+        (unsigned long)adc_value,
+        button_state == GPIO_PIN_RESET ? "PRESSED" : "RELEASED",
+        button_state == GPIO_PIN_RESET ? "ON" : "OFF"
+    );
+
+    if (!mpu_data_valid)
+    {
+        printf("MPU6050 unavailable or read error\r\n");
+        return;
+    }
+
+    printf(
+        "Accel: X=%d Y=%d Z=%d\r\n",
+        (int)mpu_data.accel.x,
+        (int)mpu_data.accel.y,
+        (int)mpu_data.accel.z
+    );
+
+    printf("Accel_G: X=");
+    PrintAccelG(mpu_data.accel.x);
+    printf(" Y=");
+    PrintAccelG(mpu_data.accel.y);
+    printf(" Z=");
+    PrintAccelG(mpu_data.accel.z);
+    printf("\r\n");
+
+    printf(
+        "Gyro raw: X=%d Y=%d Z=%d\r\n",
+        (int)mpu_data.gyro.x,
+        (int)mpu_data.gyro.y,
+        (int)mpu_data.gyro.z
+    );
+
+    printf("Gyro dps: X=");
+    PrintGyroDps(mpu_data.gyro.x);
+    printf(" Y=");
+    PrintGyroDps(mpu_data.gyro.y);
+    printf(" Z=");
+    PrintGyroDps(mpu_data.gyro.z);
+    printf("\r\n");
+
+    printf(
+        "Temperature raw: %d\r\n",
+        (int)mpu_data.temperature
+    );
+
+    printf("Temperature C: ");
+    PrintTemperatureC(mpu_data.temperature);
+    printf("\r\n\r\n");
+}
+
 /* USER CODE END 0 */
 
 /**
@@ -197,90 +356,32 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
-    // Read ADC
-    uint32_t adc = 0;
+        uint32_t now = HAL_GetTick();
 
-    if (HAL_ADC_Start(&hadc1) == HAL_OK)
+    if ((uint32_t)(now - last_button) >= BUTTON_PERIOD_MS)
     {
-        if (HAL_ADC_PollForConversion(&hadc1, 100) == HAL_OK)
-        {
-            adc = HAL_ADC_GetValue(&hadc1);
-        }
-
-        HAL_ADC_Stop(&hadc1);
+        last_button = now;
+        button_task();
     }
 
-    // Read button
-    GPIO_PinState button = HAL_GPIO_ReadPin(GPIOA, GPIO_PIN_4);
-
-    // Led control 
-    if (button == GPIO_PIN_RESET)
+    if ((uint32_t)(now - last_adc) >= ADC_PERIOD_MS)
     {
-        HAL_GPIO_WritePin(GPIOA, GPIO_PIN_5, GPIO_PIN_SET);
-    }
-    else
-    {
-        HAL_GPIO_WritePin(GPIOA, GPIO_PIN_5, GPIO_PIN_RESET);
+        last_adc = now;
+        adc_task();
     }
 
-    // UART output
-    printf("ADC=%lu | Button=%s | LED=%s\r\n", (unsigned long)adc, button == GPIO_PIN_RESET ? "PRESSED" : "RELEASED", button == GPIO_PIN_RESET ? "ON" : "OFF");
-
-    //Read accel
-    MPU6050_Data_t data;
-
-    if (mpu_ready && MPU6050_ReadAll(&data))
+    if ((uint32_t)(now - last_mpu) >= MPU_PERIOD_MS)
     {
-      // Raw accel
-      printf(
-          "Accel: X=%d Y=%d Z=%d\r\n",
-          (int)data.accel.x,
-          (int)data.accel.y,
-          (int)data.accel.z
-        );
-
-      // Accel g
-      printf("Accel_G: X=");
-      PrintAccelG(data.accel.x);
-      printf(" Y=");
-      PrintAccelG(data.accel.y);
-      printf(" Z=");
-      PrintAccelG(data.accel.z);
-      printf("\r\n");
-
-      // Gyro raw
-      printf(
-            "Gyro raw: X=%d Y=%d Z=%d\r\n",
-            (int)data.gyro.x,
-            (int)data.gyro.y,
-            (int)data.gyro.z
-          );
-
-      // Gyro dps
-      printf("Gyro dps: X=");
-      PrintGyroDps(data.gyro.x);
-
-      printf(" Y=");
-      PrintGyroDps(data.gyro.y);
-
-      printf(" Z=");
-      PrintGyroDps(data.gyro.z);
-
-      printf("\r\n");
-
-      // Raw temp
-      printf("Temperature raw: %d\r\n", (int)data.temperature);
-      
-      // Temp C*
-      printf("Temperature C: ");
-      PrintTemperatureC(data.temperature);
-      printf("\r\n\r\n");
+        last_mpu = now;
+        mpu_task();
     }
-    else
+
+    if ((uint32_t)(now - last_uart) >= UART_PERIOD_MS)
     {
-        printf("MPU6050 unavailable or read error\r\n");
+        last_uart = now;
+        uart_report_task();
     }
-    HAL_Delay(2000);
+
   }
 
   /* USER CODE END 3 */
