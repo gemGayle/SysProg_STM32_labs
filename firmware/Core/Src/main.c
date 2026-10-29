@@ -149,6 +149,20 @@ static TaskMetrics_t report_time = {0};
 static TaskMetrics_t mpu_late = {0};
 static TaskMetrics_t report_late = {0};
 
+static TaskMetrics_t button_time = {0};
+static TaskMetrics_t button_late = {0};
+static TaskMetrics_t button_time_us = {0};
+
+static TaskMetrics_t adc_time = {0};
+static TaskMetrics_t adc_late = {0};
+static TaskMetrics_t adc_time_us = {0};
+
+/* Missed task periods */
+static uint32_t button_missed = 0;
+static uint32_t adc_missed = 0;
+static uint32_t mpu_missed = 0;
+static uint32_t uart_missed = 0;
+
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -434,6 +448,26 @@ static void EventLog_Print(void)
     printf("-------------------------\r\n");
 }
 
+static uint32_t Metrics_Micros(void)
+{
+  uint32_t ms_before;
+  uint32_t ms_after;
+  uint32_t systick_value;
+  uint32_t reload = SysTick->LOAD + 1U;
+
+  do
+  {
+    ms_before = HAL_GetTick();
+    systick_value = SysTick->VAL;
+    ms_after = HAL_GetTick();
+  }
+  while (ms_before != ms_after);
+
+  uint32_t us_in_ms = (uint32_t)(((uint64_t)(reload - systick_value) * 1000U) / reload);
+
+  return ms_before * 1000U + us_in_ms;
+}
+
 static void Metrics_Add(TaskMetrics_t *m, uint32_t value)
 {
   if (m->count == 0U || value < m->min_ms)
@@ -450,6 +484,15 @@ static void Metrics_Add(TaskMetrics_t *m, uint32_t value)
   m->count++;
 }
 
+static uint32_t Metrics_MissedPeriods(uint32_t elapsed, uint32_t period)
+{
+    if (elapsed < period)
+    {
+        return 0U;
+    }
+    return (elapsed / period) - 1U;
+}
+
 static void Metrics_Print(const char *name, const TaskMetrics_t *m)
 {
   if (m->count == 0U)
@@ -464,6 +507,21 @@ static void Metrics_Print(const char *name, const TaskMetrics_t *m)
         (unsigned long)(m->sum_ms / m->count),
         (unsigned long)m->max_ms
     );
+}
+
+static void Metrics_PrintUs(const char *name, const TaskMetrics_t *m)
+{
+  if (m->count == 0U)
+  {
+    printf("%s: no samples\r\n", name);
+    return;
+  }
+
+  printf("%s: n=%lu min=%lu avg=%lu max=%lu us\r\n", name,
+        (unsigned long)m->count,
+        (unsigned long)m->min_ms,
+        (unsigned long)(m->sum_ms / m->count),
+        (unsigned long)m->max_ms);
 }
 
 static void Uart_ProcessCommand(const char *command)
@@ -489,11 +547,26 @@ static void Uart_ProcessCommand(const char *command)
   {
     printf("\r\n--- TASK METRICS ---\r\n");
 
+    Metrics_Print("Button time", &button_time);
+    Metrics_Print("Button lateness", &button_late);
+
+    Metrics_Print("ADC time", &adc_time);
+    Metrics_Print("ADC lateness", &adc_late);
+
     Metrics_Print("MPU time", &mpu_time);
     Metrics_Print("MPU lateness", &mpu_late);
 
     Metrics_Print("UART report time", &report_time);
     Metrics_Print("UART report lateness", &report_late);
+
+    Metrics_PrintUs("Button time", &button_time_us);
+    Metrics_PrintUs("ADC time", &adc_time_us);
+
+    printf("Missed periods | Button=%lu ADC=%lu MPU=%lu UART=%lu\r\n",
+    (unsigned long)button_missed,
+    (unsigned long)adc_missed,
+    (unsigned long)mpu_missed,
+    (unsigned long)uart_missed);
 
     printf("--------------------\r\n");
   }
@@ -698,14 +771,42 @@ int main(void)
 
     if ((uint32_t)(now - last_button) >= BUTTON_PERIOD_MS)
     {
+      uint32_t expected = last_button + BUTTON_PERIOD_MS;
+      uint32_t start = HAL_GetTick();
+
+      Metrics_Add(&button_late, (uint32_t)(start - expected));      
+      
+      button_missed += Metrics_MissedPeriods((uint32_t)(start - last_button), BUTTON_PERIOD_MS);
+
       last_button = now;
+
+      uint32_t t0_us = Metrics_Micros();
       button_task();
+      uint32_t t1_us = Metrics_Micros();
+      Metrics_Add(&button_time_us, (uint32_t)(t1_us - t0_us));
+
+      uint32_t end = HAL_GetTick();
+      Metrics_Add(&button_time, (uint32_t)(end - start));
     }
 
     if ((uint32_t)(now - last_adc) >= ADC_PERIOD_MS)
     {
-      last_adc = now;
+      uint32_t expected = last_adc + ADC_PERIOD_MS;
+      uint32_t start = HAL_GetTick();
+
+      adc_missed += Metrics_MissedPeriods((uint32_t)(start - last_adc), ADC_PERIOD_MS);
+
+      Metrics_Add(&adc_late, (uint32_t)(start - expected));
+
+      last_adc = start;
+      
+      uint32_t t0_us = Metrics_Micros();
       adc_task();
+      uint32_t t1_us = Metrics_Micros();
+      Metrics_Add(&adc_time_us, (uint32_t)(t1_us - t0_us));
+
+      uint32_t end = HAL_GetTick();
+      Metrics_Add(&adc_time, (uint32_t)(end - start));
     }
 
     if ((uint32_t)(now - last_mpu) >= MPU_PERIOD_MS)
@@ -713,6 +814,8 @@ int main(void)
       uint32_t expected = last_mpu + MPU_PERIOD_MS;
       uint32_t start = HAL_GetTick();
 
+      mpu_missed += Metrics_MissedPeriods((uint32_t)(start - last_mpu), MPU_PERIOD_MS);
+      
       Metrics_Add(&mpu_late, (uint32_t)(start - expected));
 
       last_mpu = now;
@@ -728,6 +831,8 @@ int main(void)
       uint32_t start = HAL_GetTick();
 
       Metrics_Add(&report_late, (uint32_t)(start - expected));
+
+      uart_missed += Metrics_MissedPeriods((uint32_t)(start - last_uart), UART_PERIOD_MS);
 
       last_uart = now;
       uart_report_task();
