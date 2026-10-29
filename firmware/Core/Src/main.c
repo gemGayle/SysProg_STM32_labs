@@ -134,6 +134,21 @@ static char uart_cmd_buffer[UART_CMD_BUFFER_SIZE];
 static uint8_t uart_cmd_length = 0;
 static uint8_t uart_cmd_overflow = 0;
 
+/* Task timing metrics */
+typedef struct
+{
+  uint32_t count;
+  uint32_t min_ms;
+  uint32_t max_ms;
+  uint64_t sum_ms;
+} TaskMetrics_t;
+
+static TaskMetrics_t mpu_time = {0};
+static TaskMetrics_t report_time = {0};
+
+static TaskMetrics_t mpu_late = {0};
+static TaskMetrics_t report_late = {0};
+
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -419,13 +434,45 @@ static void EventLog_Print(void)
     printf("-------------------------\r\n");
 }
 
+static void Metrics_Add(TaskMetrics_t *m, uint32_t value)
+{
+  if (m->count == 0U || value < m->min_ms)
+  {
+    m->min_ms = value;
+  }
+
+  if (m->count == 0U || value > m->max_ms)
+  {
+    m->max_ms = value;
+  }
+
+  m->sum_ms += value;
+  m->count++;
+}
+
+static void Metrics_Print(const char *name, const TaskMetrics_t *m)
+{
+  if (m->count == 0U)
+  {
+    printf("%s: no samples\r\n", name);
+    return;
+  }
+
+  printf(  "%s: n=%lu min=%lu avg=%lu max=%lu ms\r\n", name,
+        (unsigned long)m->count,
+        (unsigned long)m->min_ms,
+        (unsigned long)(m->sum_ms / m->count),
+        (unsigned long)m->max_ms
+    );
+}
+
 static void Uart_ProcessCommand(const char *command)
 {
   if (strcmp(command, "HELP") == 0)
   {
-    printf("Commands: HELP, STATUS, LOG\r\n");
+    printf("Commands: HELP, STAT, LOG, METR\r\n");
   }
-  else if (strcmp(command, "STATUS") == 0)
+  else if (strcmp(command, "STAT") == 0)
   {
     printf(
       "STATUS | System=%s | Shock=%lu | Tilt=%lu | Stored=%u\r\n",
@@ -437,6 +484,18 @@ static void Uart_ProcessCommand(const char *command)
   else if (strcmp(command, "LOG") == 0)
   {
       EventLog_Print();
+  }
+  else if (strcmp(command, "METR") == 0)
+  {
+    printf("\r\n--- TASK METRICS ---\r\n");
+
+    Metrics_Print("MPU time", &mpu_time);
+    Metrics_Print("MPU lateness", &mpu_late);
+
+    Metrics_Print("UART report time", &report_time);
+    Metrics_Print("UART report lateness", &report_late);
+
+    printf("--------------------\r\n");
   }
   else
   {
@@ -651,14 +710,30 @@ int main(void)
 
     if ((uint32_t)(now - last_mpu) >= MPU_PERIOD_MS)
     {
+      uint32_t expected = last_mpu + MPU_PERIOD_MS;
+      uint32_t start = HAL_GetTick();
+
+      Metrics_Add(&mpu_late, (uint32_t)(start - expected));
+
       last_mpu = now;
       mpu_task();
+
+      uint32_t end = HAL_GetTick();
+      Metrics_Add(&mpu_time, (uint32_t)(end - start));
     }
 
     if ((uint32_t)(now - last_uart) >= UART_PERIOD_MS)
     {
+      uint32_t expected = last_uart + UART_PERIOD_MS;
+      uint32_t start = HAL_GetTick();
+
+      Metrics_Add(&report_late, (uint32_t)(start - expected));
+
       last_uart = now;
       uart_report_task();
+
+      uint32_t end = HAL_GetTick();
+      Metrics_Add(&report_time, (uint32_t)(end - start));
     }
   }
 
