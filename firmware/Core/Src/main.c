@@ -715,6 +715,23 @@ int main(void)
   MX_USART2_UART_Init();
   /* USER CODE BEGIN 2 */
 
+  /* logic analyzer:
+     PA6 - D3 MPU 
+     PA7 - D4 button
+  */
+  GPIO_InitTypeDef GPIO_Probe = {0};
+
+  __HAL_RCC_GPIOA_CLK_ENABLE();
+
+  GPIO_Probe.Pin = GPIO_PIN_6 | GPIO_PIN_7;
+  GPIO_Probe.Mode = GPIO_MODE_OUTPUT_PP;
+  GPIO_Probe.Pull = GPIO_NOPULL;
+  GPIO_Probe.Speed = GPIO_SPEED_FREQ_HIGH;
+
+  HAL_GPIO_Init(GPIOA, &GPIO_Probe);
+  HAL_GPIO_WritePin(GPIOA, GPIO_PIN_6 | GPIO_PIN_7, GPIO_PIN_RESET);
+
+  // Nucleo started!
   printf("Nucleo started!\r\n");
   printf("MPU6050 self-test\r\n");
 
@@ -778,11 +795,16 @@ int main(void)
       
       button_missed += Metrics_MissedPeriods((uint32_t)(start - last_button), BUTTON_PERIOD_MS);
 
-      last_button = now;
+      last_button = start;
 
       uint32_t t0_us = Metrics_Micros();
+
+      HAL_GPIO_WritePin(GPIOA, GPIO_PIN_7, GPIO_PIN_SET);
       button_task();
+      HAL_GPIO_WritePin(GPIOA, GPIO_PIN_7, GPIO_PIN_RESET);
+
       uint32_t t1_us = Metrics_Micros();
+      
       Metrics_Add(&button_time_us, (uint32_t)(t1_us - t0_us));
 
       uint32_t end = HAL_GetTick();
@@ -818,8 +840,11 @@ int main(void)
       
       Metrics_Add(&mpu_late, (uint32_t)(start - expected));
 
-      last_mpu = now;
+      last_mpu = start;
+
+      HAL_GPIO_WritePin(GPIOA, GPIO_PIN_6, GPIO_PIN_SET);
       mpu_task();
+      HAL_GPIO_WritePin(GPIOA, GPIO_PIN_6, GPIO_PIN_RESET);
 
       uint32_t end = HAL_GetTick();
       Metrics_Add(&mpu_time, (uint32_t)(end - start));
@@ -834,7 +859,7 @@ int main(void)
 
       uart_missed += Metrics_MissedPeriods((uint32_t)(start - last_uart), UART_PERIOD_MS);
 
-      last_uart = now;
+      last_uart = start;
       uart_report_task();
 
       uint32_t end = HAL_GetTick();
