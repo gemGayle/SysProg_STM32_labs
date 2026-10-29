@@ -163,6 +163,36 @@ static uint32_t adc_missed = 0;
 static uint32_t mpu_missed = 0;
 static uint32_t uart_missed = 0;
 
+/* metrix snap */
+#define METRICS_SNAPSHOT_MS 60000U
+
+typedef struct
+{
+  TaskMetrics_t button_time;
+  TaskMetrics_t button_late;
+  TaskMetrics_t button_time_us;
+
+  TaskMetrics_t adc_time;
+  TaskMetrics_t adc_late;
+  TaskMetrics_t adc_time_us;
+
+  TaskMetrics_t mpu_time;
+  TaskMetrics_t mpu_late;
+
+  TaskMetrics_t report_time;
+  TaskMetrics_t report_late;
+
+  uint32_t button_missed;
+  uint32_t adc_missed;
+  uint32_t mpu_missed;
+  uint32_t uart_missed;
+
+  uint32_t captured_at_ms;
+  uint8_t valid;
+} MetricsSnapshot_t;
+
+static MetricsSnapshot_t metrics_snapshot = {0};
+
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -493,6 +523,36 @@ static uint32_t Metrics_MissedPeriods(uint32_t elapsed, uint32_t period)
     return (elapsed / period) - 1U;
 }
 
+static void Metrics_CaptureSnapshot(void)
+{
+  if (metrics_snapshot.valid)
+  {
+    return;
+  }
+
+  metrics_snapshot.button_time = button_time;
+  metrics_snapshot.button_late = button_late;
+  metrics_snapshot.button_time_us = button_time_us;
+
+  metrics_snapshot.adc_time = adc_time;
+  metrics_snapshot.adc_late = adc_late;
+  metrics_snapshot.adc_time_us = adc_time_us;
+
+  metrics_snapshot.mpu_time = mpu_time;
+  metrics_snapshot.mpu_late = mpu_late;
+
+  metrics_snapshot.report_time = report_time;
+  metrics_snapshot.report_late = report_late;
+
+  metrics_snapshot.button_missed = button_missed;
+  metrics_snapshot.adc_missed = adc_missed;
+  metrics_snapshot.mpu_missed = mpu_missed;
+  metrics_snapshot.uart_missed = uart_missed;
+
+  metrics_snapshot.captured_at_ms = HAL_GetTick();
+  metrics_snapshot.valid = 1U;
+}
+
 static void Metrics_Print(const char *name, const TaskMetrics_t *m)
 {
   if (m->count == 0U)
@@ -524,11 +584,116 @@ static void Metrics_PrintUs(const char *name, const TaskMetrics_t *m)
         (unsigned long)m->max_ms);
 }
 
+static void Metrics_PrintReport(uint8_t use_snapshot)
+{
+  const MetricsSnapshot_t *s = &metrics_snapshot;
+
+  if (use_snapshot && !s->valid)
+  {
+    printf("\r\n--- SNAPSHOT ---\r\n");
+    printf("Snapshot pending: target=%lu ms, uptime=%lu ms\r\n",
+          (unsigned long)METRICS_SNAPSHOT_MS,
+          (unsigned long)HAL_GetTick());
+    printf("--------------------\r\n");
+    return;
+    }
+
+    uint8_t frozen = use_snapshot && s->valid;
+
+    #define METRIC_VIEW(name) \
+        (frozen ? &s->name : &name)
+
+    uint32_t b_missed = frozen ? s->button_missed : button_missed;
+    uint32_t a_missed = frozen ? s->adc_missed : adc_missed;
+    uint32_t m_missed = frozen ? s->mpu_missed : mpu_missed;
+    uint32_t u_missed = frozen ? s->uart_missed : uart_missed;
+
+    uint32_t uptime_ms =
+        frozen ? s->captured_at_ms : HAL_GetTick();
+
+    printf("\r\n--- TASK METRICS ---\r\n");
+
+    if (frozen)
+    {
+        printf("Metrics mode: FROZEN\r\n");
+        printf("Target: %lu ms\r\n", (unsigned long)METRICS_SNAPSHOT_MS);
+        printf("Captured at: %lu ms\r\n", (unsigned long)s->captured_at_ms);
+        printf("Snapshot delay: %lu ms\r\n", (unsigned long)(s->captured_at_ms - METRICS_SNAPSHOT_MS));
+    }
+    else
+    {
+        printf("Metrics mode: LIVE\r\n");
+    }
+
+    Metrics_Print("Button time", METRIC_VIEW(button_time));
+    Metrics_Print("Button lateness", METRIC_VIEW(button_late));
+
+    Metrics_Print("ADC time", METRIC_VIEW(adc_time));
+    Metrics_Print("ADC lateness", METRIC_VIEW(adc_late));
+
+    Metrics_Print("MPU time", METRIC_VIEW(mpu_time));
+    Metrics_Print("MPU lateness", METRIC_VIEW(mpu_late));
+
+    Metrics_Print("UART report time", METRIC_VIEW(report_time));
+    Metrics_Print("UART report lateness", METRIC_VIEW(report_late));
+
+    Metrics_PrintUs("Button time", METRIC_VIEW(button_time_us));
+    Metrics_PrintUs("ADC time", METRIC_VIEW(adc_time_us));
+
+    #undef METRIC_VIEW
+
+    printf(
+        "Missed periods | Button=%lu ADC=%lu MPU=%lu UART=%lu\r\n",
+        (unsigned long)b_missed,
+        (unsigned long)a_missed,
+        (unsigned long)m_missed,
+        (unsigned long)u_missed
+    );
+
+    printf("Uptime: %lu ms\r\n", (unsigned long)uptime_ms);
+
+    if (uptime_ms > 0U)
+    {
+        uint32_t b_rate = (uint32_t)(((uint64_t)b_missed * 100000ULL) / uptime_ms);
+
+        uint32_t a_rate = (uint32_t)(((uint64_t)a_missed * 100000ULL) / uptime_ms);
+
+        uint32_t m_rate = (uint32_t)(((uint64_t)m_missed * 100000ULL) / uptime_ms);
+
+        uint32_t u_rate = (uint32_t)(((uint64_t)u_missed * 100000ULL) / uptime_ms);
+
+        printf(
+            "Missed/s | Button=%lu.%02lu ADC=%lu.%02lu "
+            "MPU=%lu.%02lu UART=%lu.%02lu\r\n",
+            (unsigned long)(b_rate / 100U),
+            (unsigned long)(b_rate % 100U),
+            (unsigned long)(a_rate / 100U),
+            (unsigned long)(a_rate % 100U),
+            (unsigned long)(m_rate / 100U),
+            (unsigned long)(m_rate % 100U),
+            (unsigned long)(u_rate / 100U),
+            (unsigned long)(u_rate % 100U)
+        );
+    }
+
+    printf("--------------------\r\n");
+}
+
 static void Uart_ProcessCommand(const char *command)
 {
   if (strcmp(command, "HELP") == 0)
   {
-    printf("Commands: HELP, STAT, LOG, METR\r\n");
+    printf("Commands: HELP, STAT, LOG, METR, SNAP, ALL\r\n");
+  }
+  else if (strcmp(command, "ALL") == 0)
+  {
+    printf("\r\n========== FULL REPORT ==========\r\n");
+
+    Uart_ProcessCommand("STAT");
+    Uart_ProcessCommand("LOG");
+    Uart_ProcessCommand("SNAP");
+
+    printf("========== END REPORT ==========\r\n");
   }
   else if (strcmp(command, "STAT") == 0)
   {
@@ -545,30 +710,11 @@ static void Uart_ProcessCommand(const char *command)
   }
   else if (strcmp(command, "METR") == 0)
   {
-    printf("\r\n--- TASK METRICS ---\r\n");
-
-    Metrics_Print("Button time", &button_time);
-    Metrics_Print("Button lateness", &button_late);
-
-    Metrics_Print("ADC time", &adc_time);
-    Metrics_Print("ADC lateness", &adc_late);
-
-    Metrics_Print("MPU time", &mpu_time);
-    Metrics_Print("MPU lateness", &mpu_late);
-
-    Metrics_Print("UART report time", &report_time);
-    Metrics_Print("UART report lateness", &report_late);
-
-    Metrics_PrintUs("Button time", &button_time_us);
-    Metrics_PrintUs("ADC time", &adc_time_us);
-
-    printf("Missed periods | Button=%lu ADC=%lu MPU=%lu UART=%lu\r\n",
-    (unsigned long)button_missed,
-    (unsigned long)adc_missed,
-    (unsigned long)mpu_missed,
-    (unsigned long)uart_missed);
-
-    printf("--------------------\r\n");
+    Metrics_PrintReport(0U);
+  }
+  else if (strcmp(command, "SNAP") == 0)
+  {
+    Metrics_PrintReport(1U);
   }
   else
   {
@@ -783,6 +929,13 @@ int main(void)
 
     /* USER CODE BEGIN 3 */
     uint32_t now = HAL_GetTick();
+
+    if (!metrics_snapshot.valid &&
+    now >= METRICS_SNAPSHOT_MS)
+    {
+      Metrics_CaptureSnapshot();
+    }
+
     uart_task();
     led_task();
 

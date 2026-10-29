@@ -1,0 +1,34 @@
+Scenario: S1 - IDLE
+Duration: 60 seconds
+System: DISARMED
+Button period: 10 ms
+ADC period: 100 ms
+MPU period: 500 ms
+UART period: 3600 ms
+
+========== FULL REPORT ==========
+STATUS | System=DISARMED | Shock=0 | Tilt=0 | Stored=0
+
+--- EVENT LOG (0/16) ---
+-------------------------
+
+--- TASK METRICS ---
+Metrics mode: FROZEN
+Target: 60000 ms
+Captured at: 60000 ms
+Snapshot delay: 0 ms
+Button time: n=4169 min=0 avg=0 max=1 ms
+Button lateness: n=4169 min=0 avg=4 max=150 ms
+ADC time: n=480 min=0 avg=0 max=0 ms
+ADC lateness: n=480 min=0 avg=24 max=110 ms
+MPU time: n=119 min=153 avg=153 max=154 ms
+MPU lateness: n=119 min=0 avg=0 max=0 ms
+UART report time: n=16 min=35 avg=35 max=35 ms
+UART report lateness: n=16 min=0 avg=22 max=100 ms
+Button time: n=4169 min=95 avg=103 max=117 us
+ADC time: n=480 min=167 avg=172 max=179 us
+Missed periods | Button=1799 ADC=119 MPU=0 UART=0
+Uptime: 60000 ms
+Missed/s | Button=29.98 ADC=1.98 MPU=0.00 UART=0.00
+--------------------
+========== END REPORT ==========
