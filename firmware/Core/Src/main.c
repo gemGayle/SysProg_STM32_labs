@@ -182,6 +182,10 @@ typedef struct
   TaskMetrics_t report_time;
   TaskMetrics_t report_late;
 
+  TaskMetrics_t button_jitter;
+  TaskMetrics_t adc_jitter;
+  TaskMetrics_t loop_period_us;
+
   uint32_t button_missed;
   uint32_t adc_missed;
   uint32_t mpu_missed;
@@ -192,6 +196,14 @@ typedef struct
 } MetricsSnapshot_t;
 
 static MetricsSnapshot_t metrics_snapshot = {0};
+
+/* jitter and Super Loop timing */
+static TaskMetrics_t button_jitter = {0};
+static TaskMetrics_t adc_jitter = {0};
+static TaskMetrics_t loop_period_us = {0};
+
+static uint32_t previous_loop_us = 0;
+static uint8_t loop_started = 0;
 
 /* USER CODE END PV */
 
@@ -523,6 +535,11 @@ static uint32_t Metrics_MissedPeriods(uint32_t elapsed, uint32_t period)
     return (elapsed / period) - 1U;
 }
 
+static uint32_t Metrics_AbsDiff(uint32_t a, uint32_t b)
+{
+    return (a >= b) ? (a - b) : (b - a);
+}
+
 static void Metrics_CaptureSnapshot(void)
 {
   if (metrics_snapshot.valid)
@@ -548,6 +565,10 @@ static void Metrics_CaptureSnapshot(void)
   metrics_snapshot.adc_missed = adc_missed;
   metrics_snapshot.mpu_missed = mpu_missed;
   metrics_snapshot.uart_missed = uart_missed;
+
+  metrics_snapshot.button_jitter = button_jitter;
+  metrics_snapshot.adc_jitter = adc_jitter;
+  metrics_snapshot.loop_period_us = loop_period_us;
 
   metrics_snapshot.captured_at_ms = HAL_GetTick();
   metrics_snapshot.valid = 1U;
@@ -639,6 +660,11 @@ static void Metrics_PrintReport(uint8_t use_snapshot)
 
     Metrics_PrintUs("Button time", METRIC_VIEW(button_time_us));
     Metrics_PrintUs("ADC time", METRIC_VIEW(adc_time_us));
+
+    Metrics_Print("Button jitter", METRIC_VIEW(button_jitter));
+    Metrics_Print("ADC jitter", METRIC_VIEW(adc_jitter));
+
+    Metrics_PrintUs("Loop period", METRIC_VIEW(loop_period_us));
 
     #undef METRIC_VIEW
 
@@ -928,7 +954,17 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
+    uint32_t loop_now_us = Metrics_Micros();
     uint32_t now = HAL_GetTick();
+
+    if (loop_started)
+    {
+      uint32_t period_us = (uint32_t)(loop_now_us - previous_loop_us);
+      Metrics_Add(&loop_period_us, period_us);
+    }
+
+    previous_loop_us = loop_now_us;
+    loop_started = 1U;
 
     if (!metrics_snapshot.valid &&
     now >= METRICS_SNAPSHOT_MS)
@@ -943,6 +979,13 @@ int main(void)
     {
       uint32_t expected = last_button + BUTTON_PERIOD_MS;
       uint32_t start = HAL_GetTick();
+
+      /* Jitter of actual Button start intervals */
+      if (button_time.count > 0U)
+      {
+        uint32_t actual_interval = (uint32_t)(start - last_button);
+        Metrics_Add(&button_jitter, Metrics_AbsDiff(actual_interval, BUTTON_PERIOD_MS));
+      }
 
       Metrics_Add(&button_late, (uint32_t)(start - expected));      
       
@@ -968,6 +1011,13 @@ int main(void)
     {
       uint32_t expected = last_adc + ADC_PERIOD_MS;
       uint32_t start = HAL_GetTick();
+
+      if (adc_time.count > 0U)
+      {
+        uint32_t actual_interval = (uint32_t)(start - last_adc);
+
+        Metrics_Add(&adc_jitter, Metrics_AbsDiff(actual_interval, ADC_PERIOD_MS));
+      }
 
       adc_missed += Metrics_MissedPeriods((uint32_t)(start - last_adc), ADC_PERIOD_MS);
 
