@@ -166,6 +166,19 @@ static uint32_t uart_missed = 0;
 /* metrix snap */
 #define METRICS_SNAPSHOT_MS 60000U
 
+/* cpu load */
+typedef struct
+{
+    uint64_t button_us;
+    uint64_t adc_us;
+    uint64_t mpu_us;
+    uint64_t report_us;
+    uint64_t uart_poll_us;
+    uint64_t led_us;
+} TaskBusy_t;
+
+static TaskBusy_t task_busy = {0};
+
 typedef struct
 {
   TaskMetrics_t button_time;
@@ -193,6 +206,8 @@ typedef struct
 
   uint32_t captured_at_ms;
   uint8_t valid;
+
+  TaskBusy_t task_busy;
 } MetricsSnapshot_t;
 
 static MetricsSnapshot_t metrics_snapshot = {0};
@@ -205,11 +220,24 @@ static TaskMetrics_t loop_period_us = {0};
 static uint32_t previous_loop_us = 0;
 static uint8_t loop_started = 0;
 
+/* stack painting */
+#define STACK_PAINT_PATTERN 0xA5A5A5A5UL
+#define STACK_GUARD_BYTES   128U
+
+extern uint32_t _sstack;
+extern uint32_t _estack;
+
+static uintptr_t stack_paint_top = 0U;
+static uint8_t stack_paint_ready = 0U;
+
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
 void SystemClock_Config(void);
 /* USER CODE BEGIN PFP */
+
+static void StackPaint_Init(void);
+static void StackPaint_Print(void);
 
 /* USER CODE END PFP */
 
@@ -547,6 +575,8 @@ static void Metrics_CaptureSnapshot(void)
     return;
   }
 
+  metrics_snapshot.task_busy = task_busy;
+
   metrics_snapshot.button_time = button_time;
   metrics_snapshot.button_late = button_late;
   metrics_snapshot.button_time_us = button_time_us;
@@ -603,6 +633,79 @@ static void Metrics_PrintUs(const char *name, const TaskMetrics_t *m)
         (unsigned long)m->min_ms,
         (unsigned long)(m->sum_ms / m->count),
         (unsigned long)m->max_ms);
+}
+
+static void Metrics_PrintBusy(const TaskBusy_t *b, uint32_t uptime_ms)
+{
+    uint64_t total_us =
+        b->button_us +
+        b->adc_us +
+        b->mpu_us +
+        b->report_us +
+        b->uart_poll_us +
+        b->led_us;
+
+    printf("\r\n--- TASK OCCUPANCY ---\r\n");
+
+    if (uptime_ms == 0U)
+    {
+        printf("No elapsed time\r\n");
+        return;
+    }
+
+    uint64_t elapsed_us = (uint64_t)uptime_ms * 1000ULL;
+
+    uint32_t total_pct = (uint32_t)((total_us * 10000ULL) / elapsed_us);
+
+    uint32_t button_pct = (uint32_t)((b->button_us * 10000ULL) / elapsed_us);
+
+    uint32_t adc_pct = (uint32_t)((b->adc_us * 10000ULL) / elapsed_us);
+
+    uint32_t mpu_pct = (uint32_t)((b->mpu_us * 10000ULL) / elapsed_us);
+
+    uint32_t report_pct = (uint32_t)((b->report_us * 10000ULL) / elapsed_us);
+
+    uint32_t uart_pct = (uint32_t)((b->uart_poll_us * 10000ULL) / elapsed_us);
+
+    uint32_t led_pct = (uint32_t)((b->led_us * 10000ULL) / elapsed_us);
+
+    printf("Measured task time: %lu ms\r\n",
+           (unsigned long)(total_us / 1000ULL));
+
+    printf("Measured task occupancy: %lu.%02lu %%\r\n",
+           (unsigned long)(total_pct / 100U),
+           (unsigned long)(total_pct % 100U));
+
+    printf("Button: %lu ms | %lu.%02lu %%\r\n",
+           (unsigned long)(b->button_us / 1000ULL),
+           (unsigned long)(button_pct / 100U),
+           (unsigned long)(button_pct % 100U));
+
+    printf("ADC: %lu ms | %lu.%02lu %%\r\n",
+           (unsigned long)(b->adc_us / 1000ULL),
+           (unsigned long)(adc_pct / 100U),
+           (unsigned long)(adc_pct % 100U));
+
+    printf("MPU: %lu ms | %lu.%02lu %%\r\n",
+           (unsigned long)(b->mpu_us / 1000ULL),
+           (unsigned long)(mpu_pct / 100U),
+           (unsigned long)(mpu_pct % 100U));
+
+    printf("UART report: %lu ms | %lu.%02lu %%\r\n",
+           (unsigned long)(b->report_us / 1000ULL),
+           (unsigned long)(report_pct / 100U),
+           (unsigned long)(report_pct % 100U));
+
+    printf("UART polling: %lu ms | %lu.%02lu %%\r\n",
+           (unsigned long)(b->uart_poll_us / 1000ULL),
+           (unsigned long)(uart_pct / 100U),
+           (unsigned long)(uart_pct % 100U));
+
+    printf("LED: %lu ms | %lu.%02lu %%\r\n",
+           (unsigned long)(b->led_us / 1000ULL),
+           (unsigned long)(led_pct / 100U),
+           (unsigned long)(led_pct % 100U));
+
 }
 
 static void Metrics_PrintReport(uint8_t use_snapshot)
@@ -702,6 +805,10 @@ static void Metrics_PrintReport(uint8_t use_snapshot)
         );
     }
 
+    const TaskBusy_t *busy_view = frozen ? &s->task_busy : &task_busy;
+
+    Metrics_PrintBusy(busy_view, uptime_ms);
+
     printf("--------------------\r\n");
 }
 
@@ -709,7 +816,7 @@ static void Uart_ProcessCommand(const char *command)
 {
   if (strcmp(command, "HELP") == 0)
   {
-    printf("Commands: HELP, STAT, LOG, METR, SNAP, ALL\r\n");
+    printf("Commands: HELP, STAT, LOG, METR, SNAP, ALL, STACK\r\n");
   }
   else if (strcmp(command, "ALL") == 0)
   {
@@ -741,6 +848,10 @@ static void Uart_ProcessCommand(const char *command)
   else if (strcmp(command, "SNAP") == 0)
   {
     Metrics_PrintReport(1U);
+  }
+  else if (strcmp(command, "STACK") == 0)
+  {
+    StackPaint_Print();
   }
   else
   {
@@ -851,6 +962,87 @@ static void uart_report_task(void)
   printf("\r\n\r\n");
 }
 
+static void StackPaint_Init(void)
+{
+    uintptr_t bottom = (uintptr_t)&_sstack;
+    uintptr_t top = (uintptr_t)&_estack;
+    uintptr_t sp = (uintptr_t)__get_MSP();
+
+    /* Do not overwrite the active stack */
+    if (sp > top || sp <= bottom + STACK_GUARD_BYTES)
+    {
+        return;
+    }
+
+    uintptr_t safe_top =
+        (sp - STACK_GUARD_BYTES) & ~(uintptr_t)3U;
+
+    if (safe_top <= bottom)
+    {
+        return;
+    }
+
+    for (uintptr_t addr = bottom;
+         addr < safe_top;
+         addr += sizeof(uint32_t))
+    {
+        *(volatile uint32_t *)addr = STACK_PAINT_PATTERN;
+    }
+
+    stack_paint_top = safe_top;
+    stack_paint_ready = 1U;
+}
+
+static void StackPaint_Print(void)
+{
+  if (!stack_paint_ready)
+  {
+    printf("STACK: painting unavailable\r\n");
+    return;
+  }
+
+  uintptr_t bottom = (uintptr_t)&_sstack;
+  uintptr_t top = (uintptr_t)&_estack;
+  uintptr_t first_changed = stack_paint_top;
+
+  for (uintptr_t addr = bottom; addr < stack_paint_top; addr += sizeof(uint32_t))
+  {
+    if (*(volatile uint32_t *)addr != STACK_PAINT_PATTERN)
+    {
+      first_changed = addr;
+      break;
+    }
+  }
+
+  uint32_t reserved = (uint32_t)(top - bottom);
+  uint32_t monitored = (uint32_t)(stack_paint_top - bottom);
+
+  printf("\r\n--- STACK PAINTING ---\r\n");
+  printf("Reserved stack: %lu bytes\r\n", (unsigned long)reserved);
+
+  printf("Painted region: %lu bytes\r\n", (unsigned long)monitored);
+
+  if (first_changed == stack_paint_top)
+  {
+    printf("Painted region untouched\r\n");
+    printf("No measurable stack high-water mark in painted region\r\n");
+  }
+  else
+  {
+    uint32_t reached_depth =
+    (uint32_t)(top - first_changed);
+
+    printf("Deepest modified stack depth: %lu bytes\r\n", (unsigned long)reached_depth);
+
+    if (first_changed == bottom)
+    {
+      printf("WARNING: stack reached monitored lower boundary\r\n");
+    }
+  }
+
+  printf("--------------------\r\n");
+}
+
 /* USER CODE END 0 */
 
 /**
@@ -935,9 +1127,10 @@ int main(void)
               printf("Selftest MPU6050 Init: ERROR\r\n");
           }
       }
-  }
+  }  
 
-  
+  /* Initialize stack high-water measurement */
+  StackPaint_Init();
 
   /* USER CODE END 2 */
 
@@ -972,8 +1165,19 @@ int main(void)
       Metrics_CaptureSnapshot();
     }
 
+    uint32_t busy_start_us = Metrics_Micros();
+
     uart_task();
+
+    uint32_t busy_end_us = Metrics_Micros();
+    task_busy.uart_poll_us += (uint32_t)(busy_end_us - busy_start_us);
+
+    busy_start_us = Metrics_Micros();
+
     led_task();
+
+    busy_end_us = Metrics_Micros();
+    task_busy.led_us += (uint32_t)(busy_end_us - busy_start_us);
 
     if ((uint32_t)(now - last_button) >= BUTTON_PERIOD_MS)
     {
@@ -1002,6 +1206,7 @@ int main(void)
       uint32_t t1_us = Metrics_Micros();
       
       Metrics_Add(&button_time_us, (uint32_t)(t1_us - t0_us));
+      task_busy.button_us += (uint32_t)(t1_us - t0_us);
 
       uint32_t end = HAL_GetTick();
       Metrics_Add(&button_time, (uint32_t)(end - start));
@@ -1029,6 +1234,7 @@ int main(void)
       adc_task();
       uint32_t t1_us = Metrics_Micros();
       Metrics_Add(&adc_time_us, (uint32_t)(t1_us - t0_us));
+      task_busy.adc_us += (uint32_t)(t1_us - t0_us);
 
       uint32_t end = HAL_GetTick();
       Metrics_Add(&adc_time, (uint32_t)(end - start));
@@ -1045,9 +1251,15 @@ int main(void)
 
       last_mpu = start;
 
+      uint32_t mpu_start_us = Metrics_Micros();
+
       HAL_GPIO_WritePin(GPIOA, GPIO_PIN_6, GPIO_PIN_SET);
       mpu_task();
       HAL_GPIO_WritePin(GPIOA, GPIO_PIN_6, GPIO_PIN_RESET);
+
+      uint32_t mpu_end_us = Metrics_Micros();
+
+      task_busy.mpu_us +=(uint32_t)(mpu_end_us - mpu_start_us);
 
       uint32_t end = HAL_GetTick();
       Metrics_Add(&mpu_time, (uint32_t)(end - start));
@@ -1063,7 +1275,14 @@ int main(void)
       uart_missed += Metrics_MissedPeriods((uint32_t)(start - last_uart), UART_PERIOD_MS);
 
       last_uart = start;
+
+      uint32_t report_start_us = Metrics_Micros();
+
       uart_report_task();
+
+      uint32_t report_end_us = Metrics_Micros();
+
+      task_busy.report_us += (uint32_t)(report_end_us - report_start_us);
 
       uint32_t end = HAL_GetTick();
       Metrics_Add(&report_time, (uint32_t)(end - start));

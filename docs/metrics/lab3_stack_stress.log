@@ -1,0 +1,45 @@
+--- TASK METRICS ---
+Metrics mode: LIVE
+Button time: n=3133 min=0 avg=0 max=3 ms
+Button lateness: n=3133 min=0 avg=4 max=156 ms
+ADC time: n=363 min=0 avg=0 max=1 ms
+ADC lateness: n=363 min=0 avg=25 max=139 ms
+MPU time: n=90 min=154 avg=154 max=161 ms
+MPU lateness: n=90 min=0 avg=1 max=40 ms
+UART report time: n=12 min=35 avg=35 max=36 ms
+UART report lateness: n=12 min=0 avg=21 max=106 ms
+Button time: n=3133 min=89 avg=114 max=2346 us
+ADC time: n=363 min=156 avg=178 max=189 us
+Button jitter: n=3132 min=0 avg=4 max=156 ms
+ADC jitter: n=362 min=0 avg=25 max=139 ms
+Loop period: n=53845 min=518 avg=843 max=161166 us
+Missed periods | Button=1384 ADC=24 MPU=0 UART=0
+Uptime: 45579 ms
+Missed/s | Button=30.36 ADC=0.52 MPU=0.00 UART=0.00
+
+--- TASK OCCUPANCY ---
+Measured task time: 27839 ms
+Measured task occupancy: 61.07 %
+Button: 358 ms | 0.78 %
+ADC: 64 ms | 0.14 %
+MPU: 13897 ms | 30.49 %
+UART report: 423 ms | 0.92 %
+UART polling: 7390 ms | 16.21 %
+LED: 5705 ms | 12.51 %
+--------------------
+
+--- EVENT LOG (7/16) ---
+1. TILT | time=3154 ms
+2. SHOCK | time=5654 ms
+3. TILT | time=16154 ms
+4. SHOCK | time=18155 ms
+5. SHOCK | time=23156 ms
+6. TILT | time=26656 ms
+7. SHOCK | time=30657 ms
+-------------------------
+
+--- STACK PAINTING ---
+Reserved stack: 1024 bytes
+Painted region: 784 bytes
+Deepest modified stack depth: 680 bytes
+--------------------
