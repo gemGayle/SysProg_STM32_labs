@@ -27,6 +27,7 @@
 /* USER CODE BEGIN Includes */
 
 #include <stdio.h>
+#include <string.h>
 #include "soft_i2c.h"
 #include "mpu6050.h"
 
@@ -72,8 +73,11 @@ static uint8_t mpu_data_valid = 0;
 #define BUTTON_PERIOD_MS 10U
 #define ADC_PERIOD_MS 100U
 #define MPU_PERIOD_MS 500U
-#define UART_PERIOD_MS 2000U
+#define UART_PERIOD_MS 3600U
+
 #define BUTTON_DEBOUNCE_MS 10U
+#define TILT_THRESHOLD_MG 500
+#define TILT_RESET_MG     400
 
 /* last task exec timestamps */
 static uint32_t last_button = 0;
@@ -85,6 +89,50 @@ static uint32_t last_uart = 0;
 static GPIO_PinState last_raw_button = GPIO_PIN_SET;
 static uint32_t button_change_time = 0;
 static uint8_t button_press_handled = 0;
+
+/* SHOCK detect */
+static uint32_t shock_threshold_mg = 1300U;
+static uint8_t shock_active = 0;
+static uint32_t shock_count = 0;
+
+/* TILT detec */
+static uint8_t tilt_active = 0;
+static uint32_t tilt_count = 0;
+
+/* LED */
+#define LED_EVENT_DURATION_MS 2000U
+#define LED_BLINK_PERIOD_MS    200U
+
+static uint8_t led_event_active = 0;
+static uint32_t led_event_start = 0;
+
+/* Event log */
+#define EVENT_LOG_CAPACITY 16U
+
+typedef enum
+{
+    EVENT_SHOCK = 0,
+    EVENT_TILT = 1
+} EventType_t;
+
+typedef struct
+{
+    EventType_t type;
+    uint32_t timestamp_ms;
+} EventRecord_t;
+
+static EventRecord_t event_log[EVENT_LOG_CAPACITY];
+
+static uint8_t event_log_head = 0;
+static uint8_t event_log_count = 0;
+static uint32_t event_total_count = 0;
+
+/* UART commands */
+#define UART_CMD_BUFFER_SIZE 32U
+
+static char uart_cmd_buffer[UART_CMD_BUFFER_SIZE];
+static uint8_t uart_cmd_length = 0;
+static uint8_t uart_cmd_overflow = 0;
 
 /* USER CODE END PV */
 
@@ -153,6 +201,9 @@ static void adc_task(void)
       if (HAL_ADC_PollForConversion(&hadc1, 100) == HAL_OK)
       {
           adc_value = HAL_ADC_GetValue(&hadc1);
+
+          // adc 0 - 4095, shock = 1300 - 2500mg
+          shock_threshold_mg = 1300U + ((adc_value * 1200U) / 4095U);
       }
       HAL_ADC_Stop(&hadc1);
   }
@@ -161,36 +212,170 @@ static void adc_task(void)
 /* read button and control LED */
 static void button_task(void)
 {
-    GPIO_PinState current = HAL_GPIO_ReadPin(GPIOA, GPIO_PIN_4);
+  GPIO_PinState current = HAL_GPIO_ReadPin(GPIOA, GPIO_PIN_4);
     uint32_t now = HAL_GetTick();
 
-    /* detect change of raw button signal */
-    if (current != last_raw_button)
+  /* detect change of raw button signal */
+  if (current != last_raw_button)
+  {
+    button_change_time = now;
+    last_raw_button = current;
+  }
+
+  if ((uint32_t)(now - button_change_time) >= BUTTON_DEBOUNCE_MS)
+  {
+    if (current == GPIO_PIN_RESET && !button_press_handled)
     {
-        button_change_time = now;
-        last_raw_button = current;
+       button_press_handled = 1;
+
+      system_state = (system_state == SYSTEM_DISARMED) ? SYSTEM_ARMED : SYSTEM_DISARMED;
+      printf("SYSTEM STATE: %s\r\n", system_state == SYSTEM_ARMED ? "ARMED" : "DISARMED");
     }
 
-    if ((uint32_t)(now - button_change_time) >= BUTTON_DEBOUNCE_MS)
+    if (current == GPIO_PIN_SET)
     {
-        if (current == GPIO_PIN_RESET && !button_press_handled)
-        {
-            button_press_handled = 1;
-
-            system_state = (system_state == SYSTEM_DISARMED) ? SYSTEM_ARMED : SYSTEM_DISARMED;
-            printf("SYSTEM STATE: %s\r\n", system_state == SYSTEM_ARMED ? "ARMED" : "DISARMED");
-        }
-
-        if (current == GPIO_PIN_SET)
-        {
-            button_press_handled = 0;
-        }
-
-        button_state = current;
+      button_press_handled = 0;
     }
+    button_state = current;
+  }
 
-    /* indicate armed state */
-    HAL_GPIO_WritePin(GPIOA, GPIO_PIN_5, system_state == SYSTEM_ARMED ? GPIO_PIN_SET : GPIO_PIN_RESET);
+}
+
+// Log event
+static void EventLog_Add(EventType_t type)
+{
+  event_log[event_log_head].type = type;
+  event_log[event_log_head].timestamp_ms = HAL_GetTick();
+
+  event_log_head = (uint8_t)((event_log_head + 1U) % EVENT_LOG_CAPACITY);
+
+  if (event_log_count < EVENT_LOG_CAPACITY)
+  {
+    event_log_count++;
+  }
+  event_total_count++;
+}
+
+static void led_event_trigger(void)
+{
+    led_event_active = 1;
+    led_event_start = HAL_GetTick();
+}
+
+static void led_task(void)
+{
+  uint32_t now = HAL_GetTick();
+
+  if (system_state == SYSTEM_DISARMED)
+  {
+    led_event_active = 0;
+    HAL_GPIO_WritePin(GPIOA, GPIO_PIN_5, GPIO_PIN_RESET);
+    return;
+  }
+
+  if (led_event_active)
+  {
+    uint32_t elapsed = (uint32_t)(now - led_event_start);
+
+    if (elapsed < LED_EVENT_DURATION_MS)
+    {
+      GPIO_PinState led_state = ((elapsed / LED_BLINK_PERIOD_MS) % 2U == 0U) ? GPIO_PIN_RESET : GPIO_PIN_SET;
+      HAL_GPIO_WritePin(GPIOA, GPIO_PIN_5, led_state);
+      return;
+    }
+      
+    led_event_active = 0;
+  }
+
+  /* Norm ARMED indication */
+  HAL_GPIO_WritePin(GPIOA, GPIO_PIN_5, GPIO_PIN_SET);
+}
+
+/* shock detect task */  
+static void shock_task(void)
+{
+  if (system_state != SYSTEM_ARMED || !mpu_data_valid)
+  {
+    shock_active = 0;
+      return;
+  }
+
+  /* Convert raw to mg */
+  int32_t ax = ((int32_t)mpu_data.accel.x * 1000) / 16384;
+  int32_t ay = ((int32_t)mpu_data.accel.y * 1000) / 16384;
+  int32_t az = ((int32_t)mpu_data.accel.z * 1000) / 16384;
+
+  /* squared magnitude, not sqrt() and floating point */
+  uint32_t magnitude_sq = (uint32_t)(ax * ax + ay * ay + az * az);
+
+  uint32_t threshold_sq = shock_threshold_mg * shock_threshold_mg;
+
+  if (magnitude_sq >= threshold_sq)
+  {
+    if (!shock_active)
+    {
+      shock_active = 1;
+      shock_count++;
+
+      EventLog_Add(EVENT_SHOCK);
+      led_event_trigger();
+
+      printf("EVENT: SHOCK | time=%lu ms | threshold=%lu mg | count=%lu\r\n",(unsigned long)HAL_GetTick(),(unsigned long)shock_threshold_mg,(unsigned long)shock_count);
+    }
+  }
+  else
+  {
+    shock_active = 0;
+  }
+}
+
+/* tilt detect task */  
+static void tilt_task(void)
+{
+  if (system_state != SYSTEM_ARMED || !mpu_data_valid)
+  {
+    tilt_active = 0;
+    return;
+  }
+
+  /* convert acc to mg */
+  int32_t ax = ((int32_t)mpu_data.accel.x * 1000) / 16384;
+  int32_t ay = ((int32_t)mpu_data.accel.y * 1000) / 16384;
+  int32_t az = ((int32_t)mpu_data.accel.z * 1000) / 16384;
+
+  /* total acc squared */
+  int32_t magnitude_sq = ax * ax + ay * ay + az * az;
+
+  /* 0.8g to 1.2g */
+  if (magnitude_sq < 800 * 800 || magnitude_sq > 1200 * 1200)
+  {
+    return;
+  }
+
+  /* Horizontal acc squared */
+  int32_t horizontal_sq = ax * ax + ay * ay;
+
+  if (!tilt_active)
+  {
+    if (horizontal_sq >= TILT_THRESHOLD_MG * TILT_THRESHOLD_MG)
+    {
+      tilt_active = 1;
+      tilt_count++;
+
+      EventLog_Add(EVENT_TILT);
+      
+      led_event_trigger();
+
+      printf("EVENT: TILT | time=%lu ms | count=%lu\r\n", (unsigned long)HAL_GetTick(),(unsigned long)tilt_count);
+    }
+  }
+  else
+  {
+    if (horizontal_sq <= TILT_RESET_MG * TILT_RESET_MG)
+    {
+      tilt_active = 0;
+    }
+  }
 }
 
 /* read mpu6050 & save last valid measurement*/
@@ -205,69 +390,161 @@ static void mpu_task(void)
   if (MPU6050_ReadAll(&mpu_data))
   {
       mpu_data_valid = 1;
+      shock_task();
+      tilt_task();
   }
   else
   {
       mpu_data_valid = 0;
+      shock_active = 0;
+      tilt_active = 0;
+  }
+}
+
+static void EventLog_Print(void)
+{
+    printf("\r\n--- EVENT LOG (%u/%u) ---\r\n", (unsigned int)event_log_count, (unsigned int)EVENT_LOG_CAPACITY);
+
+    uint8_t start = (uint8_t)((event_log_head + EVENT_LOG_CAPACITY - event_log_count) % EVENT_LOG_CAPACITY);
+
+    for (uint8_t i = 0; i < event_log_count; i++)
+    {
+        uint8_t index = (uint8_t)((start + i) % EVENT_LOG_CAPACITY);
+
+        EventRecord_t *event = &event_log[index];
+
+        printf("%u. %s | time=%lu ms\r\n", (unsigned int)(i + 1U), event->type == EVENT_SHOCK ? "SHOCK" : "TILT", (unsigned long)event->timestamp_ms);
+    }
+
+    printf("-------------------------\r\n");
+}
+
+static void Uart_ProcessCommand(const char *command)
+{
+  if (strcmp(command, "HELP") == 0)
+  {
+    printf("Commands: HELP, STATUS, LOG\r\n");
+  }
+  else if (strcmp(command, "STATUS") == 0)
+  {
+    printf(
+      "STATUS | System=%s | Shock=%lu | Tilt=%lu | Stored=%u\r\n",
+      system_state == SYSTEM_ARMED ? "ARMED" : "DISARMED",
+      (unsigned long)shock_count,
+      (unsigned long)tilt_count,
+      (unsigned int)event_log_count);
+  }
+  else if (strcmp(command, "LOG") == 0)
+  {
+      EventLog_Print();
+  }
+  else
+  {
+    printf("Unknown command. Type HELP\r\n");
+  }
+}
+
+static void uart_task(void)
+{
+  uint8_t byte;
+  uint8_t processed = 0;
+
+  while (processed < 8U && HAL_UART_Receive(&huart2, &byte, 1, 0) == HAL_OK)
+  {
+    processed++;
+
+    if (byte == '\r' || byte == '\n')
+    {
+      if (uart_cmd_overflow)
+      {
+        printf("UART ERROR: command too long\r\n");
+      }
+      else if (uart_cmd_length > 0U)
+      {
+        uart_cmd_buffer[uart_cmd_length] = '\0';
+        Uart_ProcessCommand(uart_cmd_buffer);
+      }
+
+      uart_cmd_length = 0U;
+      uart_cmd_overflow = 0U;
+    }
+    else if (!uart_cmd_overflow)
+    {
+      if (uart_cmd_length < UART_CMD_BUFFER_SIZE - 1U)
+      {
+        uart_cmd_buffer[uart_cmd_length++] = (char)byte;
+      }
+      else
+      {
+        uart_cmd_overflow = 1U;
+      }
+    }
   }
 }
 
 /* print curr sys measurements */
 static void uart_report_task(void)
 {
+  
   printf("System: %s\r\n",system_state == SYSTEM_ARMED ? "ARMED" : "DISARMED");
+  printf("Shock threshold=%lu mg | Shock count=%lu\r\n",(unsigned long)shock_threshold_mg,(unsigned long)shock_count);
+  printf("Tilt count=%lu\r\n",(unsigned long)tilt_count);
 
-    printf(
-        "ADC=%lu | Button=%s | LED=%s\r\n",
-        (unsigned long)adc_value,
-        button_state == GPIO_PIN_RESET ? "PRESSED" : "RELEASED",
-        button_state == GPIO_PIN_RESET ? "ON" : "OFF"
-    );
+  printf(
+      "Stored events=%u | Total events=%lu\r\n",
+      (unsigned int)event_log_count,
+      (unsigned long)event_total_count
+  );
 
-    if (!mpu_data_valid)
-    {
-        printf("MPU6050 unavailable or read error\r\n");
-        return;
-    }
+  printf(
+      "ADC=%lu | Button=%s | LED=%s\r\n",
+      (unsigned long)adc_value,
+      button_state == GPIO_PIN_RESET ? "PRESSED" : "RELEASED",
+      HAL_GPIO_ReadPin(GPIOA, GPIO_PIN_5) == GPIO_PIN_SET ? "ON" : "OFF");
 
-    printf(
-        "Accel: X=%d Y=%d Z=%d\r\n",
-        (int)mpu_data.accel.x,
-        (int)mpu_data.accel.y,
-        (int)mpu_data.accel.z
-    );
+  if (!mpu_data_valid)
+  {
+    printf("MPU6050 unavailable or read error\r\n");
+    return;
+  }
 
-    printf("Accel_G: X=");
-    PrintAccelG(mpu_data.accel.x);
-    printf(" Y=");
-    PrintAccelG(mpu_data.accel.y);
-    printf(" Z=");
-    PrintAccelG(mpu_data.accel.z);
-    printf("\r\n");
+  printf(
+      "Accel: X=%d Y=%d Z=%d\r\n",
+      (int)mpu_data.accel.x,
+      (int)mpu_data.accel.y,
+      (int)mpu_data.accel.z);
 
-    printf(
-        "Gyro raw: X=%d Y=%d Z=%d\r\n",
-        (int)mpu_data.gyro.x,
-        (int)mpu_data.gyro.y,
-        (int)mpu_data.gyro.z
-    );
+  printf("Accel_G: X=");
+  PrintAccelG(mpu_data.accel.x);
+  printf(" Y=");
+  PrintAccelG(mpu_data.accel.y);
+  printf(" Z=");
+  PrintAccelG(mpu_data.accel.z);
+  printf("\r\n");
 
-    printf("Gyro dps: X=");
-    PrintGyroDps(mpu_data.gyro.x);
-    printf(" Y=");
-    PrintGyroDps(mpu_data.gyro.y);
-    printf(" Z=");
-    PrintGyroDps(mpu_data.gyro.z);
-    printf("\r\n");
+  printf(
+    "Gyro raw: X=%d Y=%d Z=%d\r\n",
+    (int)mpu_data.gyro.x,
+    (int)mpu_data.gyro.y,
+    (int)mpu_data.gyro.z
+  );
 
-    printf(
-        "Temperature raw: %d\r\n",
-        (int)mpu_data.temperature
-    );
+  printf("Gyro dps: X=");
+  PrintGyroDps(mpu_data.gyro.x);
+  printf(" Y=");
+  PrintGyroDps(mpu_data.gyro.y);
+  printf(" Z=");
+  PrintGyroDps(mpu_data.gyro.z);
+  printf("\r\n");
 
-    printf("Temperature C: ");
-    PrintTemperatureC(mpu_data.temperature);
-    printf("\r\n\r\n");
+  printf(
+    "Temperature raw: %d\r\n",
+    (int)mpu_data.temperature
+  );
+
+  printf("Temperature C: ");
+  PrintTemperatureC(mpu_data.temperature);
+  printf("\r\n\r\n");
 }
 
 /* USER CODE END 0 */
@@ -356,32 +633,33 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
-        uint32_t now = HAL_GetTick();
+    uint32_t now = HAL_GetTick();
+    uart_task();
+    led_task();
 
     if ((uint32_t)(now - last_button) >= BUTTON_PERIOD_MS)
     {
-        last_button = now;
-        button_task();
+      last_button = now;
+      button_task();
     }
 
     if ((uint32_t)(now - last_adc) >= ADC_PERIOD_MS)
     {
-        last_adc = now;
-        adc_task();
+      last_adc = now;
+      adc_task();
     }
 
     if ((uint32_t)(now - last_mpu) >= MPU_PERIOD_MS)
     {
-        last_mpu = now;
-        mpu_task();
+      last_mpu = now;
+      mpu_task();
     }
 
     if ((uint32_t)(now - last_uart) >= UART_PERIOD_MS)
     {
-        last_uart = now;
-        uart_report_task();
+      last_uart = now;
+      uart_report_task();
     }
-
   }
 
   /* USER CODE END 3 */
