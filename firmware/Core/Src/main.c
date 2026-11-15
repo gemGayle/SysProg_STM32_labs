@@ -31,6 +31,9 @@
 #include "soft_i2c.h"
 #include "mpu6050.h"
 
+#include "FreeRTOS.h"
+#include "task.h"
+
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -1043,6 +1046,30 @@ static void StackPaint_Print(void)
   printf("--------------------\r\n");
 }
 
+
+/* ttemporary FreeRTOS smoke test */
+static void RtosSmokeTask(void *argument)
+{
+    (void)argument;
+
+    const uint8_t message[] = "FreeRTOS task alive\r\n";
+
+    for (;;)
+    {
+        HAL_GPIO_TogglePin(GPIOA, GPIO_PIN_5);
+
+        HAL_UART_Transmit(
+            &huart2,
+            (uint8_t *)message,
+            sizeof(message) - 1U,
+            100U
+        );
+
+        vTaskDelay(pdMS_TO_TICKS(1000));
+    }
+}
+
+
 /* USER CODE END 0 */
 
 /**
@@ -1142,6 +1169,27 @@ int main(void)
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
+
+/* temporary FreeRTOS startup test */
+  BaseType_t task_created = xTaskCreate(
+    RtosSmokeTask,
+    "Smoke",
+    192,
+    NULL,
+    2,
+    NULL
+  );
+
+  if (task_created != pdPASS)
+  {
+    Error_Handler();
+  }
+
+  vTaskStartScheduler();
+
+  /* if scheduler cant start */
+  Error_Handler();
+
   while (1)
   {
     /* USER CODE END WHILE */
