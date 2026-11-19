@@ -19,17 +19,31 @@
 /* Memory */
 #define configSUPPORT_DYNAMIC_ALLOCATION        1
 #define configSUPPORT_STATIC_ALLOCATION         0
-#define configTOTAL_HEAP_SIZE                   ( 4 * 1024 )
+#define configTOTAL_HEAP_SIZE                   ( 6 * 1024 )
 
 /* Hooks and diagnostics */
 #define configUSE_IDLE_HOOK                     0
 #define configUSE_TICK_HOOK                     1
 #define configCHECK_FOR_STACK_OVERFLOW          2
 #define configUSE_MALLOC_FAILED_HOOK            1
-#define configUSE_TRACE_FACILITY                0
+#define configUSE_TRACE_FACILITY                1
+#define configGENERATE_RUN_TIME_STATS           1
+#define configUSE_STATS_FORMATTING_FUNCTIONS    0
+
+uint32_t Metrics_RunTimeCounter(void);
+
+#define portCONFIGURE_TIMER_FOR_RUN_TIME_STATS() ((void)0)
+#define portGET_RUN_TIME_COUNTER_VALUE()         Metrics_RunTimeCounter()
+
+void Metrics_SwitchOut(void);
+void Metrics_SwitchIn(void);
+
+#define traceTASK_SWITCHED_OUT() Metrics_SwitchOut()
+#define traceTASK_SWITCHED_IN()  Metrics_SwitchIn()
 
 /* Disable unneeded kernel features */
-#define configUSE_MUTEXES                      1
+#define configUSE_MUTEXES                       1
+#define configUSE_RECURSIVE_MUTEXES             1
 #define configUSE_COUNTING_SEMAPHORES           0
 #define configUSE_TIMERS                        0
 #define configUSE_CO_ROUTINES                   0

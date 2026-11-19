@@ -28,11 +28,16 @@
 
 #include <stdio.h>
 #include <string.h>
+
+#include <stdarg.h>
+
 #include "soft_i2c.h"
 #include "mpu6050.h"
 
 #include "FreeRTOS.h"
 #include "task.h"
+#include "semphr.h"
+
 
 /* USER CODE END Includes */
 
@@ -81,12 +86,6 @@ static uint8_t mpu_data_valid = 0;
 #define BUTTON_DEBOUNCE_MS 10U
 #define TILT_THRESHOLD_MG 500
 #define TILT_RESET_MG     400
-
-/* last task exec timestamps */
-static uint32_t last_button = 0;
-static uint32_t last_adc = 0;
-static uint32_t last_mpu = 0;
-static uint32_t last_uart = 0;
 
 /* Button debouncing */
 static GPIO_PinState last_raw_button = GPIO_PIN_SET;
@@ -152,11 +151,9 @@ static TaskMetrics_t report_time = {0};
 static TaskMetrics_t mpu_late = {0};
 static TaskMetrics_t report_late = {0};
 
-static TaskMetrics_t button_time = {0};
 static TaskMetrics_t button_late = {0};
 static TaskMetrics_t button_time_us = {0};
 
-static TaskMetrics_t adc_time = {0};
 static TaskMetrics_t adc_late = {0};
 static TaskMetrics_t adc_time_us = {0};
 
@@ -172,23 +169,34 @@ static uint32_t uart_missed = 0;
 /* cpu load */
 typedef struct
 {
-    uint64_t button_us;
-    uint64_t adc_us;
-    uint64_t mpu_us;
-    uint64_t report_us;
-    uint64_t uart_poll_us;
-    uint64_t led_us;
+  uint64_t button_us;
+  uint64_t adc_us;
+  uint64_t mpu_us;
+  uint64_t report_us;
 } TaskBusy_t;
 
 static TaskBusy_t task_busy = {0};
 
 typedef struct
 {
-  TaskMetrics_t button_time;
+  uint32_t count;
+  uint32_t total_us;
+  uint32_t max_us;
+  uint32_t ticks;
+} KernelStats_t;
+
+typedef struct
+{
+  uint32_t count;
+  uint32_t total_us;
+  uint32_t max_us;
+} SysTickStats_t;
+
+typedef struct
+{
   TaskMetrics_t button_late;
   TaskMetrics_t button_time_us;
 
-  TaskMetrics_t adc_time;
   TaskMetrics_t adc_late;
   TaskMetrics_t adc_time_us;
 
@@ -200,7 +208,6 @@ typedef struct
 
   TaskMetrics_t button_jitter;
   TaskMetrics_t adc_jitter;
-  TaskMetrics_t loop_period_us;
 
   uint32_t button_missed;
   uint32_t adc_missed;
@@ -211,17 +218,21 @@ typedef struct
   uint8_t valid;
 
   TaskBusy_t task_busy;
+  TaskStatus_t cpu_tasks[8];
+  UBaseType_t cpu_count;
+  uint32_t cpu_total_us;
+
+  KernelStats_t kernel_stats;
+  SysTickStats_t systick_stats;
 } MetricsSnapshot_t;
+
+void Metrics_GetSysTickStats(uint32_t *count, uint32_t *total_us, uint32_t *max_us);
 
 static MetricsSnapshot_t metrics_snapshot = {0};
 
 /* jitter and Super Loop timing */
 static TaskMetrics_t button_jitter = {0};
 static TaskMetrics_t adc_jitter = {0};
-static TaskMetrics_t loop_period_us = {0};
-
-static uint32_t previous_loop_us = 0;
-static uint8_t loop_started = 0;
 
 /* stack painting */
 #define STACK_PAINT_PATTERN 0xA5A5A5A5UL
@@ -232,6 +243,17 @@ extern uint32_t _estack;
 
 static uintptr_t stack_paint_top = 0U;
 static uint8_t stack_paint_ready = 0U;
+
+/* FreeRTOS task handles */
+static TaskHandle_t button_handle = NULL;
+static TaskHandle_t adc_handle = NULL;
+static TaskHandle_t mpu_handle = NULL;
+static TaskHandle_t uart_handle = NULL;
+static TaskHandle_t report_handle = NULL;
+
+static SemaphoreHandle_t uart_mutex = NULL;
+
+void Metrics_GetKernelStats(uint32_t *count, uint32_t *total_us, uint32_t *max_us, uint32_t *ticks);
 
 /* USER CODE END PV */
 
@@ -250,11 +272,52 @@ static void StackPaint_Print(void);
 // write usart func
 int _write(int fd, char *p, int n)
 {
-    (void)fd;
-    
-    HAL_UART_Transmit(&huart2, (uint8_t *)p, n, HAL_MAX_DELAY);
-    return n;
+  (void)fd;
+
+  BaseType_t use_mutex = uart_mutex != NULL && xTaskGetSchedulerState() == taskSCHEDULER_RUNNING;
+
+  if (use_mutex)
+  {
+    xSemaphoreTakeRecursive(uart_mutex, portMAX_DELAY);
+  }
+
+  HAL_UART_Transmit(&huart2, (uint8_t *)p, n, HAL_MAX_DELAY);
+
+  if (use_mutex)
+  {
+    xSemaphoreGiveRecursive(uart_mutex);
+  }
+
+  return n;
 }
+
+
+static int Uart_Printf(const char *format, ...)
+{
+  va_list args;
+  int result;
+
+  BaseType_t use_mutex = uart_mutex != NULL && xTaskGetSchedulerState() == taskSCHEDULER_RUNNING;
+
+  if (use_mutex)
+  {
+    xSemaphoreTakeRecursive(uart_mutex, portMAX_DELAY);
+  }
+
+  va_start(args, format);
+  result = vprintf(format, args);
+  va_end(args);
+
+  if (use_mutex)
+  {
+    xSemaphoreGiveRecursive(uart_mutex);
+  }
+
+  return result;
+}
+
+#define printf(...) Uart_Printf(__VA_ARGS__)
+
 
 // MPU6050 functions
 static void PrintAccelG(int16_t raw)
@@ -521,25 +584,43 @@ static void EventLog_Print(void)
     printf("-------------------------\r\n");
 }
 
+
+
 static uint32_t Metrics_Micros(void)
 {
-  uint32_t ms_before;
-  uint32_t ms_after;
-  uint32_t systick_value;
-  uint32_t reload = SysTick->LOAD + 1U;
+  static uint32_t last_us = 0U;
 
-  do
+  uint32_t primask = __get_PRIMASK();
+  uint32_t ms;
+  uint32_t us;
+  uint32_t pending_after;
+
+  __disable_irq();
+
+  ms = HAL_GetTick();
+  us = TIM17->CNT;
+  pending_after = TIM17->SR & TIM_SR_UIF;
+
+  if (pending_after != 0U && us < 500U)
   {
-    ms_before = HAL_GetTick();
-    systick_value = SysTick->VAL;
-    ms_after = HAL_GetTick();
+    ms++;
   }
-  while (ms_before != ms_after);
 
-  uint32_t us_in_ms = (uint32_t)(((uint64_t)(reload - systick_value) * 1000U) / reload);
+  uint32_t now_us = ms * 1000U + us;
 
-  return ms_before * 1000U + us_in_ms;
+  if ((int32_t)(now_us - last_us) < 0)
+  {
+    now_us = last_us;
+  }
+
+  last_us = now_us;
+
+  __set_PRIMASK(primask);
+
+  return now_us;
 }
+
+
 
 static void Metrics_Add(TaskMetrics_t *m, uint32_t value)
 {
@@ -557,15 +638,6 @@ static void Metrics_Add(TaskMetrics_t *m, uint32_t value)
   m->count++;
 }
 
-static uint32_t Metrics_MissedPeriods(uint32_t elapsed, uint32_t period)
-{
-    if (elapsed < period)
-    {
-        return 0U;
-    }
-    return (elapsed / period) - 1U;
-}
-
 static uint32_t Metrics_AbsDiff(uint32_t a, uint32_t b)
 {
     return (a >= b) ? (a - b) : (b - a);
@@ -580,11 +652,9 @@ static void Metrics_CaptureSnapshot(void)
 
   metrics_snapshot.task_busy = task_busy;
 
-  metrics_snapshot.button_time = button_time;
   metrics_snapshot.button_late = button_late;
   metrics_snapshot.button_time_us = button_time_us;
 
-  metrics_snapshot.adc_time = adc_time;
   metrics_snapshot.adc_late = adc_late;
   metrics_snapshot.adc_time_us = adc_time_us;
 
@@ -601,7 +671,25 @@ static void Metrics_CaptureSnapshot(void)
 
   metrics_snapshot.button_jitter = button_jitter;
   metrics_snapshot.adc_jitter = adc_jitter;
-  metrics_snapshot.loop_period_us = loop_period_us;
+
+  metrics_snapshot.cpu_count = uxTaskGetSystemState(
+    metrics_snapshot.cpu_tasks,
+    8U,
+    &metrics_snapshot.cpu_total_us
+  );
+
+  Metrics_GetKernelStats(
+    &metrics_snapshot.kernel_stats.count,
+    &metrics_snapshot.kernel_stats.total_us,
+    &metrics_snapshot.kernel_stats.max_us,
+    &metrics_snapshot.kernel_stats.ticks
+  );
+
+    Metrics_GetSysTickStats(
+    &metrics_snapshot.systick_stats.count,
+    &metrics_snapshot.systick_stats.total_us,
+    &metrics_snapshot.systick_stats.max_us
+  );
 
   metrics_snapshot.captured_at_ms = HAL_GetTick();
   metrics_snapshot.valid = 1U;
@@ -644,9 +732,7 @@ static void Metrics_PrintBusy(const TaskBusy_t *b, uint32_t uptime_ms)
         b->button_us +
         b->adc_us +
         b->mpu_us +
-        b->report_us +
-        b->uart_poll_us +
-        b->led_us;
+        b->report_us;
 
     printf("\r\n--- TASK OCCUPANCY ---\r\n");
 
@@ -667,10 +753,6 @@ static void Metrics_PrintBusy(const TaskBusy_t *b, uint32_t uptime_ms)
     uint32_t mpu_pct = (uint32_t)((b->mpu_us * 10000ULL) / elapsed_us);
 
     uint32_t report_pct = (uint32_t)((b->report_us * 10000ULL) / elapsed_us);
-
-    uint32_t uart_pct = (uint32_t)((b->uart_poll_us * 10000ULL) / elapsed_us);
-
-    uint32_t led_pct = (uint32_t)((b->led_us * 10000ULL) / elapsed_us);
 
     printf("Measured task time: %lu ms\r\n",
            (unsigned long)(total_us / 1000ULL));
@@ -698,17 +780,150 @@ static void Metrics_PrintBusy(const TaskBusy_t *b, uint32_t uptime_ms)
            (unsigned long)(b->report_us / 1000ULL),
            (unsigned long)(report_pct / 100U),
            (unsigned long)(report_pct % 100U));
+}
 
-    printf("UART polling: %lu ms | %lu.%02lu %%\r\n",
-           (unsigned long)(b->uart_poll_us / 1000ULL),
-           (unsigned long)(uart_pct / 100U),
-           (unsigned long)(uart_pct % 100U));
 
-    printf("LED: %lu ms | %lu.%02lu %%\r\n",
-           (unsigned long)(b->led_us / 1000ULL),
-           (unsigned long)(led_pct / 100U),
-           (unsigned long)(led_pct % 100U));
+static void Metrics_PrintCpuStats(uint8_t frozen)
+{
+  static TaskStatus_t live_tasks[8];
 
+  const TaskStatus_t *tasks;
+  UBaseType_t count;
+  uint32_t total_us = 0U;
+
+  if (frozen)
+  {
+    tasks = metrics_snapshot.cpu_tasks;
+    count = metrics_snapshot.cpu_count;
+    total_us = metrics_snapshot.cpu_total_us;
+  }
+  else
+  {
+    count = uxTaskGetSystemState(
+      live_tasks,
+      8U,
+      &total_us
+    );
+
+    tasks = live_tasks;
+  }
+
+  printf("\r\n--- FREERTOS CPU USAGE ---\r\n");
+  printf("CPU mode: %s\r\n", frozen ? "FROZEN" : "LIVE");
+
+  if (count == 0U || total_us == 0U)
+  {
+    printf("Statistics unavailable\r\n");
+    printf("-------------------------\r\n");
+    return;
+  }
+
+  for (UBaseType_t i = 0U; i < count; i++)
+  {
+    uint32_t task_us = tasks[i].ulRunTimeCounter;
+
+    uint32_t percent100 =
+      (uint32_t)(((uint64_t)task_us * 10000ULL) / total_us);
+
+    printf("%s: %lu ms | %lu.%02lu %%\r\n",
+      tasks[i].pcTaskName,
+      (unsigned long)(task_us / 1000U),
+      (unsigned long)(percent100 / 100U),
+      (unsigned long)(percent100 % 100U));
+  }
+
+  printf("Total elapsed: %lu ms\r\n",
+    (unsigned long)(total_us / 1000U));
+
+  printf("-------------------------\r\n");
+}
+
+
+static void Metrics_PrintKernelStats(uint8_t frozen)
+{
+  KernelStats_t stats = {0};
+
+  if (frozen)
+  {
+    stats = metrics_snapshot.kernel_stats;
+  }
+  else
+  {
+    Metrics_GetKernelStats(
+      &stats.count,
+      &stats.total_us,
+      &stats.max_us,
+      &stats.ticks
+    );
+  }
+
+  printf("\r\n--- FREERTOS KERNEL STATS ---\r\n");
+  printf("Mode: %s\r\n", frozen ? "FROZEN" : "LIVE");
+
+  printf("Scheduler selections: %lu\r\n",
+    (unsigned long)stats.count);
+
+  printf("SysTick hooks: %lu\r\n",
+    (unsigned long)stats.ticks);
+
+  if (stats.count > 0U)
+  {
+    uint32_t avg100 =
+      (uint32_t)(((uint64_t)stats.total_us * 100ULL)
+        / stats.count);
+
+    printf("Scheduler selection avg: %lu.%02lu us\r\n",
+      (unsigned long)(avg100 / 100U),
+      (unsigned long)(avg100 % 100U));
+
+    printf("Scheduler selection max: %lu us\r\n",
+      (unsigned long)stats.max_us);
+  }
+
+  printf("Measured selection time: %lu us\r\n",
+    (unsigned long)stats.total_us);
+
+  printf("----------------------------\r\n");
+}
+
+static void Metrics_PrintSysTickStats(uint8_t frozen)
+{
+  SysTickStats_t stats = {0};
+
+  if (frozen)
+  {
+    stats = metrics_snapshot.systick_stats;
+  }
+  else
+  {
+    Metrics_GetSysTickStats(
+      &stats.count,
+      &stats.total_us,
+      &stats.max_us
+    );
+  }
+
+  printf("\r\n--- SYSTICK ISR STATS ---\r\n");
+  printf("Mode: %s\r\n", frozen ? "FROZEN" : "LIVE");
+  printf("Calls: %lu\r\n", (unsigned long)stats.count);
+
+  if (stats.count > 0U)
+  {
+    uint32_t avg100 =
+      (uint32_t)(((uint64_t)stats.total_us * 100ULL) / stats.count);
+
+    printf("Average: %lu.%02lu us\r\n",
+      (unsigned long)(avg100 / 100U),
+      (unsigned long)(avg100 % 100U));
+
+    printf("Maximum: %lu us\r\n",
+      (unsigned long)stats.max_us);
+  }
+
+  printf("Total: %lu us\r\n",
+    (unsigned long)stats.total_us);
+
+  printf("-------------------------\r\n");
 }
 
 static void Metrics_PrintReport(uint8_t use_snapshot)
@@ -752,10 +967,8 @@ static void Metrics_PrintReport(uint8_t use_snapshot)
         printf("Metrics mode: LIVE\r\n");
     }
 
-    Metrics_Print("Button time", METRIC_VIEW(button_time));
     Metrics_Print("Button lateness", METRIC_VIEW(button_late));
 
-    Metrics_Print("ADC time", METRIC_VIEW(adc_time));
     Metrics_Print("ADC lateness", METRIC_VIEW(adc_late));
 
     Metrics_Print("MPU time", METRIC_VIEW(mpu_time));
@@ -769,8 +982,6 @@ static void Metrics_PrintReport(uint8_t use_snapshot)
 
     Metrics_Print("Button jitter", METRIC_VIEW(button_jitter));
     Metrics_Print("ADC jitter", METRIC_VIEW(adc_jitter));
-
-    Metrics_PrintUs("Loop period", METRIC_VIEW(loop_period_us));
 
     #undef METRIC_VIEW
 
@@ -813,6 +1024,10 @@ static void Metrics_PrintReport(uint8_t use_snapshot)
     Metrics_PrintBusy(busy_view, uptime_ms);
 
     printf("--------------------\r\n");
+
+  Metrics_PrintCpuStats(frozen);
+  Metrics_PrintKernelStats(frozen);
+  Metrics_PrintSysTickStats(frozen);
 }
 
 static void Uart_ProcessCommand(const char *command)
@@ -858,7 +1073,7 @@ static void Uart_ProcessCommand(const char *command)
   }
   else
   {
-    printf("Unknown command. Type HELP\r\n");
+    printf("Unknown command [%s]. Type HELP\r\n", command);
   }
 }
 
@@ -880,7 +1095,11 @@ static void uart_task(void)
       else if (uart_cmd_length > 0U)
       {
         uart_cmd_buffer[uart_cmd_length] = '\0';
+        
+        xSemaphoreTakeRecursive(uart_mutex, portMAX_DELAY);
         Uart_ProcessCommand(uart_cmd_buffer);
+        xSemaphoreGiveRecursive(uart_mutex);
+      
       }
 
       uart_cmd_length = 0U;
@@ -1047,28 +1266,211 @@ static void StackPaint_Print(void)
 }
 
 
-/* ttemporary FreeRTOS smoke test */
-static void RtosSmokeTask(void *argument)
+/* FreeRTOS Button task */
+static void RtosButtonTask(void *argument)
 {
-    (void)argument;
+  (void)argument;
 
-    const uint8_t message[] = "FreeRTOS task alive\r\n";
+  TickType_t last_wake = xTaskGetTickCount();
+  TickType_t expected_wake = last_wake;
+  TickType_t previous_wake = 0;
 
-    for (;;)
+  printf("FreeRTOS Button task started\r\n");
+  
+  for (;;)
+  {
+    TickType_t actual_wake = xTaskGetTickCount();
+    uint32_t lateness_ms = (uint32_t)(actual_wake - expected_wake);
+    if (previous_wake != 0U)
     {
-        HAL_GPIO_TogglePin(GPIOA, GPIO_PIN_5);
+      uint32_t actual_period = (uint32_t)(actual_wake - previous_wake);
+      uint32_t jitter_ms = Metrics_AbsDiff(actual_period, BUTTON_PERIOD_MS);
 
-        HAL_UART_Transmit(
-            &huart2,
-            (uint8_t *)message,
-            sizeof(message) - 1U,
-            100U
-        );
-
-        vTaskDelay(pdMS_TO_TICKS(1000));
+      Metrics_Add(&button_jitter, jitter_ms);
     }
+
+previous_wake = actual_wake;
+
+    Metrics_Add(&button_late, lateness_ms);
+
+    if (lateness_ms >= BUTTON_PERIOD_MS)
+    {
+      button_missed++;
+    }
+
+    uint16_t start_us = (uint16_t)TIM16->CNT;
+
+    HAL_GPIO_WritePin(GPIOA, GPIO_PIN_7, GPIO_PIN_SET);
+
+    button_task();
+
+    HAL_GPIO_WritePin(GPIOA, GPIO_PIN_7, GPIO_PIN_RESET);
+
+    led_task();
+
+    uint32_t elapsed_us = (uint16_t)((uint16_t)TIM16->CNT - start_us);
+
+    Metrics_Add(&button_time_us, elapsed_us);
+    task_busy.button_us += elapsed_us;
+
+    if (!metrics_snapshot.valid && HAL_GetTick() >= METRICS_SNAPSHOT_MS)
+    {
+      Metrics_CaptureSnapshot();
+    }
+
+    expected_wake += pdMS_TO_TICKS(BUTTON_PERIOD_MS);
+    vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(BUTTON_PERIOD_MS));
+
+  }
 }
 
+/* FreeRTOS ADC task */
+static void RtosAdcTask(void *argument)
+{
+  (void)argument;
+
+  TickType_t last_wake = xTaskGetTickCount();
+  TickType_t expected_wake = last_wake;
+  TickType_t previous_wake = 0;
+
+  for (;;)
+  {
+    TickType_t actual_wake = xTaskGetTickCount();
+    uint32_t lateness_ms = (uint32_t)(actual_wake - expected_wake);
+
+    if (previous_wake != 0U)
+    {
+      uint32_t actual_period = (uint32_t)(actual_wake - previous_wake);
+      uint32_t jitter_ms = Metrics_AbsDiff(actual_period, ADC_PERIOD_MS);
+
+      Metrics_Add(&adc_jitter, jitter_ms);
+    }
+    
+    previous_wake = actual_wake;
+
+    Metrics_Add(&adc_late, lateness_ms);
+
+    if (lateness_ms >= ADC_PERIOD_MS)
+    {
+      adc_missed++;
+    }
+
+    uint16_t start_us = (uint16_t)TIM16->CNT;
+    
+    adc_task();
+
+    uint32_t elapsed_us = (uint16_t)((uint16_t)TIM16->CNT - start_us);
+
+    Metrics_Add(&adc_time_us, elapsed_us);
+    task_busy.adc_us += elapsed_us;
+    
+    expected_wake += pdMS_TO_TICKS(ADC_PERIOD_MS);
+    vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(ADC_PERIOD_MS));
+  }
+}
+
+/* FreeRTOS MPU task */
+static void RtosMpuTask(void *argument)
+{
+  (void)argument;
+
+  TickType_t last_wake = xTaskGetTickCount();
+  TickType_t expected_wake = last_wake;
+
+  for (;;)
+  {
+    TickType_t actual_wake = xTaskGetTickCount();
+    uint32_t lateness_ms = (uint32_t)(actual_wake - expected_wake);
+
+    Metrics_Add(&mpu_late, lateness_ms);
+
+    if (lateness_ms >= MPU_PERIOD_MS)
+    {
+      mpu_missed++;
+    }
+
+    uint32_t start_us = Metrics_Micros();
+
+    HAL_GPIO_WritePin(GPIOA, GPIO_PIN_6, GPIO_PIN_SET);
+
+    mpu_task();
+
+    HAL_GPIO_WritePin(GPIOA, GPIO_PIN_6, GPIO_PIN_RESET);
+
+    uint32_t elapsed_us = Metrics_Micros() - start_us;
+
+    Metrics_Add(&mpu_time, elapsed_us / 1000U);
+    task_busy.mpu_us += elapsed_us;
+
+    expected_wake += pdMS_TO_TICKS(MPU_PERIOD_MS);
+    vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(MPU_PERIOD_MS));
+  }
+}
+
+
+/* FreeRTOS UART CLI task */
+static void RtosUartTask(void *argument)
+{
+  (void)argument;
+
+  TickType_t last_wake = xTaskGetTickCount();
+
+  for (;;)
+  {
+    uart_task();
+
+    vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(10));
+  }
+}
+
+
+/* FreeRTOS periodic UART report task */
+static void RtosReportTask(void *argument)
+{
+  (void)argument;
+
+  TickType_t last_wake = xTaskGetTickCount();
+  TickType_t expected_wake = last_wake;
+
+  for (;;)
+  {
+    expected_wake += pdMS_TO_TICKS(UART_PERIOD_MS);
+    vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(UART_PERIOD_MS));
+
+    TickType_t actual_wake = xTaskGetTickCount();
+    uint32_t lateness_ms = (uint32_t)(actual_wake - expected_wake);
+
+    Metrics_Add(&report_late, lateness_ms);
+
+    if (lateness_ms >= UART_PERIOD_MS)
+    {
+      uart_missed++;
+    }
+
+    xSemaphoreTakeRecursive(uart_mutex, portMAX_DELAY);
+
+    uint32_t start_us = Metrics_Micros();
+    
+    uart_report_task();
+
+    uint32_t elapsed_us = Metrics_Micros() - start_us;
+
+    Metrics_Add(&report_time, elapsed_us / 1000U);
+    task_busy.report_us += elapsed_us;
+
+    printf("--- FreeRTOS MEMORY ---\r\n");
+    printf("Free heap: %lu bytes\r\n", (unsigned long)xPortGetFreeHeapSize());
+    printf("Minimum free heap: %lu bytes\r\n", (unsigned long)xPortGetMinimumEverFreeHeapSize());
+    printf("Report stack free: %lu bytes\r\n", (unsigned long)(uxTaskGetStackHighWaterMark(NULL) * sizeof(StackType_t)));
+    printf("Button stack free: %lu bytes\r\n", (unsigned long)(uxTaskGetStackHighWaterMark(button_handle) * sizeof(StackType_t)));
+    printf("ADC stack free: %lu bytes\r\n", (unsigned long)(uxTaskGetStackHighWaterMark(adc_handle) * sizeof(StackType_t)));
+    printf("MPU stack free: %lu bytes\r\n", (unsigned long)(uxTaskGetStackHighWaterMark(mpu_handle) * sizeof(StackType_t)));
+    printf("UART stack free: %lu bytes\r\n", (unsigned long)(uxTaskGetStackHighWaterMark(uart_handle) * sizeof(StackType_t)));
+    printf("----------------------\r\n");
+
+    xSemaphoreGiveRecursive(uart_mutex);
+  }
+}
 
 /* USER CODE END 0 */
 
@@ -1097,6 +1499,22 @@ int main(void)
 
   /* USER CODE BEGIN SysInit */
 
+  __HAL_RCC_TIM16_CLK_ENABLE();
+
+  TIM16->CR1 = 0U;
+  TIM16->PSC = (HAL_RCC_GetPCLK1Freq() / 1000000U) - 1U;
+  TIM16->ARR = 0xFFFFU;
+  TIM16->CNT = 0U;
+  TIM16->EGR = TIM_EGR_UG;
+  TIM16->SR = 0U;
+  TIM16->DIER = TIM_DIER_UIE;
+
+  HAL_NVIC_SetPriority(TIM16_IRQn, 0U, 0U);
+  HAL_NVIC_ClearPendingIRQ(TIM16_IRQn);
+  HAL_NVIC_EnableIRQ(TIM16_IRQn);
+
+  TIM16->CR1 = TIM_CR1_CEN;
+
   /* USER CODE END SysInit */
 
   /* Initialize all configured peripherals */
@@ -1114,13 +1532,13 @@ int main(void)
 
   __HAL_RCC_GPIOA_CLK_ENABLE();
 
-  GPIO_Probe.Pin = GPIO_PIN_6 | GPIO_PIN_7;
+  GPIO_Probe.Pin = GPIO_PIN_6 | GPIO_PIN_7 | GPIO_PIN_8;
   GPIO_Probe.Mode = GPIO_MODE_OUTPUT_PP;
   GPIO_Probe.Pull = GPIO_NOPULL;
   GPIO_Probe.Speed = GPIO_SPEED_FREQ_HIGH;
 
   HAL_GPIO_Init(GPIOA, &GPIO_Probe);
-  HAL_GPIO_WritePin(GPIOA, GPIO_PIN_6 | GPIO_PIN_7, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(GPIOA, GPIO_PIN_6 | GPIO_PIN_7 | GPIO_PIN_8, GPIO_PIN_RESET);
 
   // Nucleo started!
   printf("Nucleo started!\r\n");
@@ -1171,172 +1589,65 @@ int main(void)
   /* USER CODE BEGIN WHILE */
 
 /* temporary FreeRTOS startup test */
-  BaseType_t task_created = xTaskCreate(
-    RtosSmokeTask,
-    "Smoke",
-    192,
-    NULL,
-    2,
-    NULL
-  );
+  BaseType_t task_created;
 
-  if (task_created != pdPASS)
+  uart_mutex = xSemaphoreCreateRecursiveMutex();
+
+  if (uart_mutex == NULL)
+  {
+    Error_Handler();
+  }
+
+  task_created = xTaskCreate(
+    RtosButtonTask, "Button", 192, NULL, 4, &button_handle
+  );
+  if(task_created != pdPASS)
+  {
+    Error_Handler();
+  }
+
+  task_created = xTaskCreate(
+    RtosAdcTask, "ADC", 112, NULL, 3, &adc_handle
+  );
+  if(task_created != pdPASS)
+  {
+    Error_Handler();
+  }
+
+  task_created = xTaskCreate(
+    RtosMpuTask, "MPU", 224, NULL, 2, &mpu_handle
+  );
+  if(task_created != pdPASS)
+  {
+    Error_Handler();
+  }
+
+  task_created = xTaskCreate(
+    RtosUartTask, "UART", 256, NULL, 1, &uart_handle
+  );
+  if(task_created != pdPASS)
+  {
+    Error_Handler();
+  }
+
+  task_created = xTaskCreate(
+    RtosReportTask, "Report", 320, NULL, 1, &report_handle
+  );
+  if(task_created != pdPASS)
   {
     Error_Handler();
   }
 
   vTaskStartScheduler();
 
-  /* if scheduler cant start */
   Error_Handler();
 
   while (1)
   {
     /* USER CODE END WHILE */
-
     /* USER CODE BEGIN 3 */
-    uint32_t loop_now_us = Metrics_Micros();
-    uint32_t now = HAL_GetTick();
 
-    if (loop_started)
-    {
-      uint32_t period_us = (uint32_t)(loop_now_us - previous_loop_us);
-      Metrics_Add(&loop_period_us, period_us);
-    }
-
-    previous_loop_us = loop_now_us;
-    loop_started = 1U;
-
-    if (!metrics_snapshot.valid &&
-    now >= METRICS_SNAPSHOT_MS)
-    {
-      Metrics_CaptureSnapshot();
-    }
-
-    uint32_t busy_start_us = Metrics_Micros();
-
-    uart_task();
-
-    uint32_t busy_end_us = Metrics_Micros();
-    task_busy.uart_poll_us += (uint32_t)(busy_end_us - busy_start_us);
-
-    busy_start_us = Metrics_Micros();
-
-    led_task();
-
-    busy_end_us = Metrics_Micros();
-    task_busy.led_us += (uint32_t)(busy_end_us - busy_start_us);
-
-    if ((uint32_t)(now - last_button) >= BUTTON_PERIOD_MS)
-    {
-      uint32_t expected = last_button + BUTTON_PERIOD_MS;
-      uint32_t start = HAL_GetTick();
-
-      /* Jitter of actual Button start intervals */
-      if (button_time.count > 0U)
-      {
-        uint32_t actual_interval = (uint32_t)(start - last_button);
-        Metrics_Add(&button_jitter, Metrics_AbsDiff(actual_interval, BUTTON_PERIOD_MS));
-      }
-
-      Metrics_Add(&button_late, (uint32_t)(start - expected));      
-      
-      button_missed += Metrics_MissedPeriods((uint32_t)(start - last_button), BUTTON_PERIOD_MS);
-
-      last_button = start;
-
-      uint32_t t0_us = Metrics_Micros();
-
-      HAL_GPIO_WritePin(GPIOA, GPIO_PIN_7, GPIO_PIN_SET);
-      button_task();
-      HAL_GPIO_WritePin(GPIOA, GPIO_PIN_7, GPIO_PIN_RESET);
-
-      uint32_t t1_us = Metrics_Micros();
-      
-      Metrics_Add(&button_time_us, (uint32_t)(t1_us - t0_us));
-      task_busy.button_us += (uint32_t)(t1_us - t0_us);
-
-      uint32_t end = HAL_GetTick();
-      Metrics_Add(&button_time, (uint32_t)(end - start));
-    }
-
-    if ((uint32_t)(now - last_adc) >= ADC_PERIOD_MS)
-    {
-      uint32_t expected = last_adc + ADC_PERIOD_MS;
-      uint32_t start = HAL_GetTick();
-
-      if (adc_time.count > 0U)
-      {
-        uint32_t actual_interval = (uint32_t)(start - last_adc);
-
-        Metrics_Add(&adc_jitter, Metrics_AbsDiff(actual_interval, ADC_PERIOD_MS));
-      }
-
-      adc_missed += Metrics_MissedPeriods((uint32_t)(start - last_adc), ADC_PERIOD_MS);
-
-      Metrics_Add(&adc_late, (uint32_t)(start - expected));
-
-      last_adc = start;
-      
-      uint32_t t0_us = Metrics_Micros();
-      adc_task();
-      uint32_t t1_us = Metrics_Micros();
-      Metrics_Add(&adc_time_us, (uint32_t)(t1_us - t0_us));
-      task_busy.adc_us += (uint32_t)(t1_us - t0_us);
-
-      uint32_t end = HAL_GetTick();
-      Metrics_Add(&adc_time, (uint32_t)(end - start));
-    }
-
-    if ((uint32_t)(now - last_mpu) >= MPU_PERIOD_MS)
-    {
-      uint32_t expected = last_mpu + MPU_PERIOD_MS;
-      uint32_t start = HAL_GetTick();
-
-      mpu_missed += Metrics_MissedPeriods((uint32_t)(start - last_mpu), MPU_PERIOD_MS);
-      
-      Metrics_Add(&mpu_late, (uint32_t)(start - expected));
-
-      last_mpu = start;
-
-      uint32_t mpu_start_us = Metrics_Micros();
-
-      HAL_GPIO_WritePin(GPIOA, GPIO_PIN_6, GPIO_PIN_SET);
-      mpu_task();
-      HAL_GPIO_WritePin(GPIOA, GPIO_PIN_6, GPIO_PIN_RESET);
-
-      uint32_t mpu_end_us = Metrics_Micros();
-
-      task_busy.mpu_us +=(uint32_t)(mpu_end_us - mpu_start_us);
-
-      uint32_t end = HAL_GetTick();
-      Metrics_Add(&mpu_time, (uint32_t)(end - start));
-    }
-
-    if ((uint32_t)(now - last_uart) >= UART_PERIOD_MS)
-    {
-      uint32_t expected = last_uart + UART_PERIOD_MS;
-      uint32_t start = HAL_GetTick();
-
-      Metrics_Add(&report_late, (uint32_t)(start - expected));
-
-      uart_missed += Metrics_MissedPeriods((uint32_t)(start - last_uart), UART_PERIOD_MS);
-
-      last_uart = start;
-
-      uint32_t report_start_us = Metrics_Micros();
-
-      uart_report_task();
-
-      uint32_t report_end_us = Metrics_Micros();
-
-      task_busy.report_us += (uint32_t)(report_end_us - report_start_us);
-
-      uint32_t end = HAL_GetTick();
-      Metrics_Add(&report_time, (uint32_t)(end - start));
-    }
   }
-
   /* USER CODE END 3 */
 }
 

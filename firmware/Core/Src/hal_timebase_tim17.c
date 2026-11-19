@@ -5,7 +5,7 @@
  * HAL timebase: TIM17 1 ms period
  * SysTick is reserved for FreeRTOS
  *
- * This implementation assumes APB1 prescaler = 11
+ * This implementation assumes APB1 prescaler = 1
  * as configured in SystemClock_Config().
  */
 
