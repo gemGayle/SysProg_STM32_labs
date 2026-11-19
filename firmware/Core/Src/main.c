@@ -1266,10 +1266,102 @@ static void StackPaint_Print(void)
 }
 
 
+#if LAB4_ISR_LATENCY_TEST
+
+static TaskHandle_t lab4_button_target = NULL;
+static volatile uint16_t lab4_isr_timestamp = 0U;
+
+static uint32_t lab4_latency_min = UINT32_MAX;
+static uint32_t lab4_latency_max = 0U;
+static uint32_t lab4_latency_total = 0U;
+static uint32_t lab4_latency_count = 0U;
+static uint32_t lab4_notifications_lost = 0U;
+static uint8_t lab4_latency_reported = 0U;
+
+void Lab4_NotifyButtonFromISR(void)
+{
+  if (lab4_button_target == NULL)
+  {
+    return;
+  }
+
+  BaseType_t higher_priority_woken = pdFALSE;
+
+  lab4_isr_timestamp = (uint16_t)TIM16->CNT;
+
+  vTaskNotifyGiveFromISR(
+    lab4_button_target,
+    &higher_priority_woken
+  );
+
+  portYIELD_FROM_ISR(higher_priority_woken);
+}
+
+static void Lab4_RecordLatency(uint32_t notifications)
+{
+  uint16_t now = (uint16_t)TIM16->CNT;
+  uint32_t elapsed_us =
+    (uint16_t)(now - lab4_isr_timestamp);
+
+  if (notifications > 1U)
+  {
+    lab4_notifications_lost += notifications - 1U;
+  }
+
+  if (elapsed_us < lab4_latency_min)
+  {
+    lab4_latency_min = elapsed_us;
+  }
+
+  if (elapsed_us > lab4_latency_max)
+  {
+    lab4_latency_max = elapsed_us;
+  }
+
+  lab4_latency_total += elapsed_us;
+  lab4_latency_count++;
+}
+
+static void Lab4_PrintLatencyOnce(void)
+{
+  if (lab4_latency_reported != 0U ||
+      HAL_GetTick() < 60000U ||
+      lab4_latency_count == 0U)
+  {
+    return;
+  }
+
+  lab4_latency_reported = 1U;
+
+  printf(
+    "\r\n--- ISR TO TASK LATENCY ---\r\n"
+    "Samples: %lu\r\n"
+    "Minimum: %lu us\r\n"
+    "Average: %lu us\r\n"
+    "Maximum: %lu us\r\n"
+    "Coalesced notifications: %lu\r\n"
+    "---------------------------\r\n",
+    (unsigned long)lab4_latency_count,
+    (unsigned long)lab4_latency_min,
+    (unsigned long)(
+      lab4_latency_total / lab4_latency_count
+    ),
+    (unsigned long)lab4_latency_max,
+    (unsigned long)lab4_notifications_lost
+  );
+}
+
+#endif
+
+
 /* FreeRTOS Button task */
 static void RtosButtonTask(void *argument)
 {
   (void)argument;
+
+  #if LAB4_ISR_LATENCY_TEST
+  lab4_button_target = xTaskGetCurrentTaskHandle();
+  #endif
 
   TickType_t last_wake = xTaskGetTickCount();
   TickType_t expected_wake = last_wake;
@@ -1319,8 +1411,18 @@ previous_wake = actual_wake;
     }
 
     expected_wake += pdMS_TO_TICKS(BUTTON_PERIOD_MS);
-    vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(BUTTON_PERIOD_MS));
 
+    #if LAB4_ISR_LATENCY_TEST
+      uint32_t notifications = ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+
+    if (notifications != 0U)
+    {
+      Lab4_RecordLatency(notifications);
+      Lab4_PrintLatencyOnce();
+    }
+    #else
+      vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(BUTTON_PERIOD_MS));
+    #endif
   }
 }
 

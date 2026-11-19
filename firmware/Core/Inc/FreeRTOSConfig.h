@@ -60,3 +60,5 @@ void Metrics_SwitchIn(void);
     if ((x) == 0) { taskDISABLE_INTERRUPTS(); for (;;) {} }
 
 #endif
+
+#define LAB4_ISR_LATENCY_TEST                  1

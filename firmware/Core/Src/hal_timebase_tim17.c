@@ -1,6 +1,12 @@
 
 #include "stm32c0xx_hal.h"
 
+#include "FreeRTOSConfig.h"
+
+#if LAB4_ISR_LATENCY_TEST
+extern void Lab4_NotifyButtonFromISR(void);
+#endif
+
 /*
  * HAL timebase: TIM17 1 ms period
  * SysTick is reserved for FreeRTOS
@@ -61,9 +67,17 @@ HAL_StatusTypeDef HAL_InitTick(uint32_t TickPriority)
 /* TIM17 interrupt handler */
 void TIM17_IRQHandler(void)
 {
-    if ((TIM17->SR & TIM_SR_UIF) != 0U)
-    {
-        TIM17->SR = (uint32_t)~TIM_SR_UIF;
-        HAL_IncTick();
+  if ((TIM17->SR & TIM_SR_UIF) != 0U)
+  {
+    TIM17->SR = (uint32_t)~TIM_SR_UIF;
+    HAL_IncTick();
+
+    #if LAB4_ISR_LATENCY_TEST
+        if ((HAL_GetTick() % 10U) == 0U)
+        {
+        Lab4_NotifyButtonFromISR();
+        }
+    #endif
     }
 }
+
