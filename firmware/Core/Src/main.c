@@ -1463,19 +1463,60 @@ static void Lab4_LowTask(void)
 
 #endif
 
+#if LAB4_STACK_OVERFLOW_TEST
+
+static volatile uint32_t lab4_stack_test_started = 0U;
+
+static void Lab4_StackOverflowTest(void)
+{
+  TaskStatus_t task_info;
+
+  vTaskGetInfo(
+    NULL,
+    &task_info,
+    pdFALSE,
+    eRunning
+  );
+
+  if (task_info.pxStackBase == NULL)
+  {
+    Error_Handler();
+  }
+
+  volatile uint32_t *guard =
+    (volatile uint32_t *)task_info.pxStackBase;
+
+  lab4_stack_test_started = 1U;
+  guard[0] = 0xDEADBEEFU;
+
+  taskYIELD();
+
+  for (;;)
+  {
+    vTaskDelay(pdMS_TO_TICKS(1000));
+  }
+}
+
+#endif
+
 
 /* FreeRTOS Button task */
 static void RtosButtonTask(void *argument)
 {
   (void)argument;
 
+  #if LAB4_STACK_OVERFLOW_TEST
+    Lab4_StackOverflowTest();
+    return;
+  #endif
+
   #if LAB4_PRIORITY_INVERSION_TEST
-  Lab4_HighTask();
-  return;
+    Lab4_HighTask();
+    return;
   #endif
 
   #if LAB4_ISR_LATENCY_TEST
-  lab4_button_target = xTaskGetCurrentTaskHandle();
+    
   #endif
 
   TickType_t last_wake = xTaskGetTickCount();

@@ -2,6 +2,7 @@
 #include "FreeRTOS.h"
 #include "task.h"
 #include "stm32c0xx_hal.h"
+#include "FreeRTOSConfig.h"
 
 static volatile uint32_t metrics_tick_count = 0U;
 void vApplicationTickHook(void)
@@ -16,8 +17,13 @@ void vApplicationStackOverflowHook(TaskHandle_t task, char *name)
 
   taskDISABLE_INTERRUPTS();
 
+  #if LAB4_STACK_OVERFLOW_TEST
+    GPIOA->BSRR = GPIO_PIN_8;
+  #endif
+
   for (;;)
   {
+    __NOP();
   }
 }
 
