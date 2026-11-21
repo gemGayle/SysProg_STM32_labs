@@ -1354,10 +1354,125 @@ static void Lab4_PrintLatencyOnce(void)
 #endif
 
 
+#if LAB4_PRIORITY_INVERSION_TEST
+
+static SemaphoreHandle_t lab4_resource = NULL;
+static TaskHandle_t lab4_high_handle = NULL;
+static TaskHandle_t lab4_medium_handle = NULL;
+
+static volatile uint32_t lab4_high_wait_us = 0U;
+static volatile uint32_t lab4_low_hold_us = 0U;
+static volatile uint32_t lab4_medium_busy_us = 0U;
+
+static void Lab4_BusyWaitUs(uint16_t duration_us)
+{
+  uint16_t start = (uint16_t)TIM16->CNT;
+
+  while ((uint16_t)((uint16_t)TIM16->CNT - start) < duration_us)
+  {
+    __NOP();
+  }
+}
+
+static void Lab4_HighTask(void)
+{
+  ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+
+  uint16_t start = (uint16_t)TIM16->CNT;
+
+  if (xSemaphoreTake(lab4_resource, portMAX_DELAY) != pdTRUE)
+  {
+    Error_Handler();
+  }
+
+  lab4_high_wait_us =
+    (uint16_t)((uint16_t)TIM16->CNT - start);
+
+  xSemaphoreGive(lab4_resource);
+
+  vTaskDelay(pdMS_TO_TICKS(100));
+
+  printf(
+    "\r\n--- PRIORITY INVERSION TEST ---\r\n"
+    "Mode: %s\r\n"
+    "High wait: %lu us\r\n"
+    "Low resource hold: %lu us\r\n"
+    "Medium CPU work: %lu us\r\n"
+    "-------------------------------\r\n",
+#if LAB4_USE_MUTEX
+    "MUTEX",
+#else
+    "BINARY SEMAPHORE",
+#endif
+    (unsigned long)lab4_high_wait_us,
+    (unsigned long)lab4_low_hold_us,
+    (unsigned long)lab4_medium_busy_us
+  );
+
+  for (;;)
+  {
+    vTaskDelay(pdMS_TO_TICKS(1000));
+  }
+}
+
+static void Lab4_MediumTask(void)
+{
+  ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+
+  uint16_t start = (uint16_t)TIM16->CNT;
+
+  Lab4_BusyWaitUs(30000U);
+
+  lab4_medium_busy_us =
+    (uint16_t)((uint16_t)TIM16->CNT - start);
+
+  for (;;)
+  {
+    vTaskDelay(pdMS_TO_TICKS(1000));
+  }
+}
+
+static void Lab4_LowTask(void)
+{
+  if (xSemaphoreTake(lab4_resource, portMAX_DELAY) != pdTRUE)
+  {
+    Error_Handler();
+  }
+
+  uint16_t start = (uint16_t)TIM16->CNT;
+
+  /*
+   * High wakes, attempts to take resource and blocks.
+   * Medium then becomes ready.
+   */
+  xTaskNotifyGive(lab4_high_handle);
+  xTaskNotifyGive(lab4_medium_handle);
+
+  Lab4_BusyWaitUs(5000U);
+
+  lab4_low_hold_us =
+    (uint16_t)((uint16_t)TIM16->CNT - start);
+
+  xSemaphoreGive(lab4_resource);
+
+  for (;;)
+  {
+    vTaskDelay(pdMS_TO_TICKS(1000));
+  }
+}
+
+#endif
+
+
 /* FreeRTOS Button task */
 static void RtosButtonTask(void *argument)
 {
   (void)argument;
+
+  #if LAB4_PRIORITY_INVERSION_TEST
+  Lab4_HighTask();
+  return;
+  #endif
 
   #if LAB4_ISR_LATENCY_TEST
   lab4_button_target = xTaskGetCurrentTaskHandle();
@@ -1431,6 +1546,11 @@ static void RtosAdcTask(void *argument)
 {
   (void)argument;
 
+  #if LAB4_PRIORITY_INVERSION_TEST
+    Lab4_MediumTask();
+    return;
+  #endif
+
   TickType_t last_wake = xTaskGetTickCount();
   TickType_t expected_wake = last_wake;
   TickType_t previous_wake = 0;
@@ -1475,6 +1595,11 @@ static void RtosAdcTask(void *argument)
 static void RtosMpuTask(void *argument)
 {
   (void)argument;
+
+  #if LAB4_PRIORITY_INVERSION_TEST
+    Lab4_LowTask();
+    return;
+  #endif
 
   TickType_t last_wake = xTaskGetTickCount();
   TickType_t expected_wake = last_wake;
@@ -1700,6 +1825,27 @@ int main(void)
     Error_Handler();
   }
 
+
+  #if LAB4_PRIORITY_INVERSION_TEST
+
+  #if LAB4_USE_MUTEX
+    lab4_resource = xSemaphoreCreateMutex();
+  #else
+    lab4_resource = xSemaphoreCreateBinary();
+  #endif
+
+    if (lab4_resource == NULL)
+    {
+      Error_Handler();
+    }
+
+  #if !LAB4_USE_MUTEX
+    xSemaphoreGive(lab4_resource);
+  #endif
+
+  #endif
+
+
   task_created = xTaskCreate(
     RtosButtonTask, "Button", 192, NULL, 4, &button_handle
   );
@@ -1708,6 +1854,10 @@ int main(void)
     Error_Handler();
   }
 
+  #if LAB4_PRIORITY_INVERSION_TEST
+    lab4_high_handle = button_handle;
+  #endif
+
   task_created = xTaskCreate(
     RtosAdcTask, "ADC", 112, NULL, 3, &adc_handle
   );
@@ -1715,6 +1865,10 @@ int main(void)
   {
     Error_Handler();
   }
+
+  #if LAB4_PRIORITY_INVERSION_TEST
+    lab4_medium_handle = adc_handle;
+  #endif
 
   task_created = xTaskCreate(
     RtosMpuTask, "MPU", 224, NULL, 2, &mpu_handle
