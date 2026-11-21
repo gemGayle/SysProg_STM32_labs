@@ -1763,11 +1763,12 @@ static void RtosButtonTask(void *argument)
   for (;;)
   {
     TickType_t actual_wake = xTaskGetTickCount();
-    uint32_t lateness_ms = (uint32_t)(actual_wake - expected_wake);
+    uint32_t lateness_ms = (uint32_t)(actual_wake - expected_wake) * portTICK_PERIOD_MS;
     if (previous_wake != 0U)
     {
-      uint32_t actual_period = (uint32_t)(actual_wake - previous_wake);
-      uint32_t jitter_ms = Metrics_AbsDiff(actual_period, BUTTON_PERIOD_MS);
+      uint32_t actual_period_ticks = (uint32_t)(actual_wake - previous_wake);
+      uint32_t actual_period_ms = actual_period_ticks * portTICK_PERIOD_MS;
+      uint32_t jitter_ms = Metrics_AbsDiff(actual_period_ms, BUTTON_PERIOD_MS);
 
       Metrics_Add(&button_jitter, jitter_ms);
     }
@@ -1834,12 +1835,13 @@ static void RtosAdcTask(void *argument)
   for (;;)
   {
     TickType_t actual_wake = xTaskGetTickCount();
-    uint32_t lateness_ms = (uint32_t)(actual_wake - expected_wake);
+    uint32_t lateness_ms = (uint32_t)(actual_wake - expected_wake) * portTICK_PERIOD_MS;
 
     if (previous_wake != 0U)
     {
-      uint32_t actual_period = (uint32_t)(actual_wake - previous_wake);
-      uint32_t jitter_ms = Metrics_AbsDiff(actual_period, ADC_PERIOD_MS);
+      uint32_t actual_period_ticks = (uint32_t)(actual_wake - previous_wake);
+      uint32_t actual_period_ms = actual_period_ticks * portTICK_PERIOD_MS;
+      uint32_t jitter_ms = Metrics_AbsDiff(actual_period_ms, ADC_PERIOD_MS);
 
       Metrics_Add(&adc_jitter, jitter_ms);
     }
@@ -1893,7 +1895,7 @@ static void RtosMpuTask(void *argument)
   for (;;)
   {
     TickType_t actual_wake = xTaskGetTickCount();
-    uint32_t lateness_ms = (uint32_t)(actual_wake - expected_wake);
+    uint32_t lateness_ms = (uint32_t)(actual_wake - expected_wake) * portTICK_PERIOD_MS;
 
     Metrics_Add(&mpu_late, lateness_ms);
 
@@ -1951,7 +1953,7 @@ static void RtosReportTask(void *argument)
     vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(UART_PERIOD_MS));
 
     TickType_t actual_wake = xTaskGetTickCount();
-    uint32_t lateness_ms = (uint32_t)(actual_wake - expected_wake);
+    uint32_t lateness_ms = (uint32_t)(actual_wake - expected_wake) * portTICK_PERIOD_MS;
 
     Metrics_Add(&report_late, lateness_ms);
 

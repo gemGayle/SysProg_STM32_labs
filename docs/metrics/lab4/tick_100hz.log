@@ -1,0 +1,154 @@
+--- TASK METRICS ---
+Metrics mode: FROZEN
+Target: 60000 ms
+Captured at: 60007 ms
+Snapshot delay: 7 ms
+Button lateness: n=5985 min=0 avg=0 max=0 ms
+ADC lateness: n=599 min=0 avg=0 max=0 ms
+MPU time: n=120 min=176 avg=176 max=176 ms
+MPU lateness: n=120 min=0 avg=0 max=0 ms
+UART report time: n=16 min=36 avg=69 max=213 ms
+UART report lateness: n=16 min=0 avg=16 max=90 ms
+Button time: n=5985 min=17 avg=17 max=18 us
+ADC time: n=599 min=79 avg=80 max=84 us
+Button jitter: n=5983 min=0 avg=0 max=0 ms
+ADC jitter: n=597 min=0 avg=0 max=0 ms
+Missed periods | Button=0 ADC=0 MPU=0 UART=0
+Uptime: 60007 ms
+Missed/s | Button=0.00 ADC=0.00 MPU=0.00 UART=0.00
+
+--- TASK OCCUPANCY ---
+Measured task time: 22455 ms
+Measured task occupancy: 37.42 %
+Button: 103 ms | 0.17 %
+ADC: 47 ms | 0.07 %
+MPU: 21185 ms | 35.30 %
+UART report: 1118 ms | 1.86 %
+--------------------
+
+--- FREERTOS CPU USAGE ---
+CPU mode: FROZEN
+Button: 946 ms | 1.57 %
+UART: 661 ms | 1.10 %
+IDLE: 36323 ms | 60.53 %
+ADC: 116 ms | 0.19 %
+MPU: 20911 ms | 34.84 %
+Report: 1044 ms | 1.73 %
+Total elapsed: 60007 ms
+-------------------------
+
+--- FREERTOS KERNEL STATS ---
+Mode: FROZEN
+Scheduler selections: 18669
+SysTick hooks: 5984
+Scheduler selection avg: 26.79 us
+Scheduler selection max: 35 us
+Measured selection time: 500253 us
+----------------------------
+
+--- SYSTICK ISR STATS ---
+Mode: FROZEN
+Calls: 0
+Total: 0 us
+-------------------------
+
+--- TASK METRICS ---
+Metrics mode: LIVE
+Button lateness: n=7190 min=0 avg=0 max=0 ms
+ADC lateness: n=720 min=0 avg=0 max=0 ms
+MPU time: n=144 min=176 avg=176 max=177 ms
+MPU lateness: n=144 min=0 avg=0 max=0 ms
+UART report time: n=19 min=36 avg=73 max=213 ms
+UART report lateness: n=19 min=0 avg=18 max=90 ms
+Button time: n=7193 min=17 avg=17 max=21 us
+ADC time: n=720 min=79 avg=79 max=84 us
+Button jitter: n=7192 min=0 avg=0 max=0 ms
+ADC jitter: n=718 min=0 avg=0 max=0 ms
+Missed periods | Button=0 ADC=0 MPU=0 UART=0
+Uptime: 72052 ms
+Missed/s | Button=0.00 ADC=0.00 MPU=0.00 UART=0.00
+
+--- TASK OCCUPANCY ---
+Measured task time: 27010 ms
+Measured task occupancy: 37.48 %
+Button: 124 ms | 0.17 %
+ADC: 57 ms | 0.07 %
+MPU: 25422 ms | 35.28 %
+UART report: 1406 ms | 1.95 %
+--------------------
+
+--- FREERTOS CPU USAGE ---
+CPU mode: LIVE
+UART: 1055 ms | 1.46 %
+IDLE: 43513 ms | 60.30 %
+Button: 1106 ms | 1.53 %
+MPU: 25093 ms | 34.77 %
+ADC: 139 ms | 0.19 %
+Report: 1239 ms | 1.71 %
+Total elapsed: 72151 ms
+-------------------------
+
+--- FREERTOS KERNEL STATS ---
+Mode: LIVE
+Scheduler selections: 22497
+SysTick hooks: 7219
+Scheduler selection avg: 26.76 us
+Scheduler selection max: 35 us
+Measured selection time: 602111 us
+----------------------------
+
+--- SYSTICK ISR STATS ---
+Mode: LIVE
+Calls: 0
+Total: 0 us
+-------------------------
+System: DISARMED
+Shock threshold=2264 mg | Shock count=0
+Tilt count=0
+Stored events=0 | Total events=0
+ADC=3290 | Button=RELEASED | LED=OFF
+Accel: X=819 Y=2457 Z=2457
+Accel_G: X=0.049 Y=0.149 Z=0.149
+Gyro raw: X=0 Y=0 Z=0
+Gyro dps: X=0.00 Y=0.00 Z=0.00
+Temperature raw: -4260
+Temperature C: 24.01
+
+--- FreeRTOS MEMORY ---
+Free heap: 440 bytes
+Minimum free heap: 440 bytes
+Report stack free: 724 bytes
+Button stack free: 248 bytes
+ADC stack free: 296 bytes
+MPU stack free: 596 bytes
+UART stack free: 316 bytes
+----------------------
+Unknown command [SA]. Type HELP
+STATUS | System=DISARMED | Shock=0 | Tilt=0 | Stored=0
+System: DISARMED
+Shock threshold=2264 mg | Shock count=0
+Tilt count=0
+Stored events=0 | Total events=0
+ADC=3290 | Button=RELEASED | LED=OFF
+Accel: X=819 Y=2457 Z=2457
+Accel_G: X=0.049 Y=0.149 Z=0.149
+Gyro raw: X=0 Y=0 Z=0
+Gyro dps: X=0.00 Y=0.00 Z=0.00
+Temperature raw: -4260
+Temperature C: 24.01
+
+--- FreeRTOS MEMORY ---
+Free heap: 440 bytes
+Minimum free heap: 440 bytes
+Report stack free: 724 bytes
+Button stack free: 248 bytes
+ADC stack free: 296 bytes
+MPU stack free: 596 bytes
+UART stack free: 316 bytes
+----------------------
+
+--- STACK PAINTING ---
+Reserved stack: 1024 bytes
+Painted region: 832 bytes
+Deepest modified stack depth: 216 bytes
+--------------------
