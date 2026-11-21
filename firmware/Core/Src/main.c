@@ -1041,9 +1041,10 @@ static void Uart_ProcessCommand(const char *command)
   {
     printf("\r\n========== FULL REPORT ==========\r\n");
 
+    Uart_ProcessCommand("SNAP");
     Uart_ProcessCommand("STAT");
     Uart_ProcessCommand("LOG");
-    Uart_ProcessCommand("SNAP");
+    Uart_ProcessCommand("STACK");
 
     printf("========== END REPORT ==========\r\n");
   }

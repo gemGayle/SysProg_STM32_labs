@@ -1,0 +1,60 @@
+========== FULL REPORT ==========
+STATUS | System=DISARMED | Shock=0 | Tilt=0 | Stored=0
+
+--- EVENT LOG (0/16) ---
+-------------------------
+
+--- TASK METRICS ---
+Metrics mode: FROZEN
+Target: 60000 ms
+Captured at: 60006 ms
+Snapshot delay: 6 ms
+Button lateness: n=5985 min=0 avg=0 max=3 ms
+ADC lateness: n=599 min=0 avg=0 max=0 ms
+MPU time: n=120 min=178 avg=178 max=179 ms
+MPU lateness: n=120 min=0 avg=0 max=0 ms
+UART report time: n=16 min=37 avg=71 max=218 ms
+UART report lateness: n=16 min=0 avg=18 max=100 ms
+Button time: n=5985 min=17 avg=17 max=25 us
+ADC time: n=599 min=79 avg=79 max=84 us
+Button jitter: n=5984 min=0 avg=0 max=3 ms
+ADC jitter: n=598 min=0 avg=0 max=0 ms
+Missed periods | Button=0 ADC=0 MPU=0 UART=0
+Uptime: 60006 ms
+Missed/s | Button=0.00 ADC=0.00 MPU=0.00 UART=0.00
+
+--- TASK OCCUPANCY ---
+Measured task time: 22778 ms
+Measured task occupancy: 37.96 %
+Button: 103 ms | 0.17 %
+ADC: 47 ms | 0.07 %
+MPU: 21478 ms | 35.79 %
+UART report: 1148 ms | 1.91 %
+--------------------
+
+--- FREERTOS CPU USAGE ---
+CPU mode: FROZEN
+Button: 944 ms | 1.57 %
+IDLE: 36056 ms | 60.08 %
+UART: 642 ms | 1.06 %
+ADC: 113 ms | 0.18 %
+MPU: 21191 ms | 35.31 %
+Report: 1053 ms | 1.75 %
+Total elapsed: 60005 ms
+-------------------------
+
+--- FREERTOS KERNEL STATS ---
+Mode: FROZEN
+Scheduler selections: 23236
+SysTick hooks: 59844
+Scheduler selection avg: 26.75 us
+Scheduler selection max: 38 us
+Measured selection time: 621569 us
+----------------------------
+
+--- SYSTICK ISR STATS ---
+Mode: FROZEN
+Calls: 0
+Total: 0 us
+-------------------------
+========== END REPORT ==========
