@@ -1499,11 +1499,91 @@ static void Lab4_StackOverflowTest(void)
 
 #endif
 
+#if LAB4_STARVATION_TEST
+
+static volatile uint32_t lab4_low_runs = 0U;
+static volatile uint32_t lab4_busy_counter = 0U;
+
+static void Lab4_StarvationHighTask(void)
+{
+  uint32_t initial_count;
+  uint32_t baseline_count;
+  uint32_t starvation_count;
+  uint32_t recovery_count;
+  uint32_t start_ms;
+
+  /*
+   * Phase 1: let the low-priority task execute
+   */
+  initial_count = lab4_low_runs;
+
+  vTaskDelay(pdMS_TO_TICKS(200));
+
+  baseline_count = lab4_low_runs - initial_count;
+
+  /*
+   * Phase 2: keep the high-priority task Ready
+   */
+  start_ms = HAL_GetTick();
+
+  while ((uint32_t)(HAL_GetTick() - start_ms) < 300U)
+  {
+    lab4_busy_counter++;
+  }
+
+  starvation_count = lab4_low_runs - initial_count - baseline_count;
+
+  /*
+   * Phase 3: block the high-priority task and let the low-priority task recover
+   */
+  initial_count = lab4_low_runs;
+
+  vTaskDelay(pdMS_TO_TICKS(200));
+
+  recovery_count = lab4_low_runs - initial_count;
+
+  printf(
+    "\r\n--- STARVATION TEST ---\r\n"
+    "High priority: 4\r\n"
+    "Low priority: 2\r\n"
+    "Baseline low runs (200 ms): %lu\r\n"
+    "Starvation low runs (300 ms): %lu\r\n"
+    "Recovery low runs (200 ms): %lu\r\n"
+    "High busy iterations: %lu\r\n"
+    "-----------------------\r\n",
+    (unsigned long)baseline_count,
+    (unsigned long)starvation_count,
+    (unsigned long)recovery_count,
+    (unsigned long)lab4_busy_counter
+  );
+
+  for (;;)
+  {
+    vTaskDelay(pdMS_TO_TICKS(1000));
+  }
+}
+
+static void Lab4_StarvationLowTask(void)
+{
+  for (;;)
+  {
+    lab4_low_runs++;
+    vTaskDelay(pdMS_TO_TICKS(1));
+  }
+}
+
+#endif
+
 
 /* FreeRTOS Button task */
 static void RtosButtonTask(void *argument)
 {
   (void)argument;
+
+  #if LAB4_STARVATION_TEST
+    Lab4_StarvationHighTask();
+    return;
+  #endif
 
   #if LAB4_STACK_OVERFLOW_TEST
     Lab4_StackOverflowTest();
@@ -1636,6 +1716,11 @@ static void RtosAdcTask(void *argument)
 static void RtosMpuTask(void *argument)
 {
   (void)argument;
+
+  #if LAB4_STARVATION_TEST
+    Lab4_StarvationLowTask();
+    return;
+  #endif
 
   #if LAB4_PRIORITY_INVERSION_TEST
     Lab4_LowTask();

@@ -1,0 +1,8 @@
+﻿--- STARVATION TEST ---
+High priority: 4
+Low priority: 2
+Baseline low runs (200 ms): 200
+Starvation low runs (300 ms): 0
+Recovery low runs (200 ms): 200
+High busy iterations: 78364
+-----------------------
