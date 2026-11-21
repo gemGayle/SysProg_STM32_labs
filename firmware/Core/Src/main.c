@@ -1660,10 +1660,75 @@ static void Lab4_QueueConsumer(void)
 
 #endif
 
+#if LAB4_HEAP_EXHAUSTION_TEST
+
+#define LAB4_HEAP_BLOCK_SIZE 32U
+
+static volatile uint32_t lab4_heap_allocations = 0U;
+static volatile uint32_t lab4_heap_allocated_bytes = 0U;
+
+static void Lab4_HeapExhaustionTest(void)
+{
+  printf(
+    "\r\n--- HEAP EXHAUSTION TEST ---\r\n"
+    "Allocator: heap_4\r\n"
+    "Total heap: %lu bytes\r\n"
+    "Block size: %lu bytes\r\n"
+    "Initial free heap: %lu bytes\r\n"
+    "Initial minimum free heap: %lu bytes\r\n",
+    (unsigned long)configTOTAL_HEAP_SIZE,
+    (unsigned long)LAB4_HEAP_BLOCK_SIZE,
+    (unsigned long)xPortGetFreeHeapSize(),
+    (unsigned long)xPortGetMinimumEverFreeHeapSize()
+  );
+
+  for (;;)
+  {
+    size_t free_before = xPortGetFreeHeapSize();
+
+    printf(
+      "Allocation #%lu: request=%lu, free_before=%lu\r\n",
+      (unsigned long)(lab4_heap_allocations + 1U),
+      (unsigned long)LAB4_HEAP_BLOCK_SIZE,
+      (unsigned long)free_before
+    );
+
+    void *block = pvPortMalloc(LAB4_HEAP_BLOCK_SIZE);
+
+    if (block == NULL)
+    {
+      printf("ERROR: allocation returned NULL\r\n");
+
+      for (;;)
+      {
+        __NOP();
+      }
+    }
+
+    lab4_heap_allocations++;
+    lab4_heap_allocated_bytes += LAB4_HEAP_BLOCK_SIZE;
+
+    printf(
+      "Success: allocations=%lu, payload=%lu, free=%lu\r\n",
+      (unsigned long)lab4_heap_allocations,
+      (unsigned long)lab4_heap_allocated_bytes,
+      (unsigned long)xPortGetFreeHeapSize()
+    );
+  }
+}
+
+#endif
+
+
 /* FreeRTOS Button task */
 static void RtosButtonTask(void *argument)
 {
   (void)argument;
+
+  #if LAB4_HEAP_EXHAUSTION_TEST
+    Lab4_HeapExhaustionTest();
+    return;
+  #endif
 
   #if LAB4_QUEUE_EXHAUSTION_TEST
     Lab4_QueueProducer();

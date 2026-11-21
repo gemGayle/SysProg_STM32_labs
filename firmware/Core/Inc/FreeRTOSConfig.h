@@ -66,4 +66,5 @@ void Metrics_SwitchIn(void);
 #define LAB4_STACK_OVERFLOW_TEST               0
 #define LAB4_STARVATION_TEST                   0
 #define LAB4_QUEUE_EXHAUSTION_TEST             0
+#define LAB4_HEAP_EXHAUSTION_TEST              0
 #define LAB4_USE_MUTEX                         1

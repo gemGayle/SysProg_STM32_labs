@@ -27,14 +27,21 @@ void vApplicationStackOverflowHook(TaskHandle_t task, char *name)
   }
 }
 
+
 void vApplicationMallocFailedHook(void)
 {
   taskDISABLE_INTERRUPTS();
 
+  #if LAB4_HEAP_EXHAUSTION_TEST
+    GPIOA->BSRR = GPIO_PIN_8;
+  #endif
+
   for (;;)
   {
+    __NOP();
   }
 }
+
 
 /* TIM16: 1 MHz, 16-bit counter extended to 32 bits. */
 static volatile uint32_t tim16_high_us = 0U;

@@ -1,0 +1,29 @@
+﻿--- HEAP EXHAUSTION TEST ---
+Allocator: heap_4
+Total heap: 6144 bytes
+Block size: 32 bytes
+Initial free heap: 440 bytes
+Initial minimum free heap: 440 bytes
+Allocation #1: request=32, free_before=440
+Success: allocations=1, payload=32, free=400
+Allocation #2: request=32, free_before=400
+Success: allocations=2, payload=64, free=360
+Allocation #3: request=32, free_before=360
+Success: allocations=3, payload=96, free=320
+Allocation #4: request=32, free_before=320
+Success: allocations=4, payload=128, free=280
+Allocation #5: request=32, free_before=280
+Success: allocations=5, payload=160, free=240
+Allocation #6: request=32, free_before=240
+Success: allocations=6, payload=192, free=200
+Allocation #7: request=32, free_before=200
+Success: allocations=7, payload=224, free=160
+Allocation #8: request=32, free_before=160
+Success: allocations=8, payload=256, free=120
+Allocation #9: request=32, free_before=120
+Success: allocations=9, payload=288, free=80
+Allocation #10: request=32, free_before=80
+Success: allocations=10, payload=320, free=40
+Allocation #11: request=32, free_before=40
+Success: allocations=11, payload=352, free=0
+Allocation #12: request=32, free_before=0
