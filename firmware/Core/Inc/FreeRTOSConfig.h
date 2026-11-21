@@ -63,5 +63,5 @@ void Metrics_SwitchIn(void);
 
 #define LAB4_ISR_LATENCY_TEST                  0
 #define LAB4_PRIORITY_INVERSION_TEST           0
-#define LAB4_STACK_OVERFLOW_TEST               1
+#define LAB4_STACK_OVERFLOW_TEST               0
 #define LAB4_USE_MUTEX                         1
