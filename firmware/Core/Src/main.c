@@ -37,6 +37,7 @@
 #include "FreeRTOS.h"
 #include "task.h"
 #include "semphr.h"
+#include "queue.h"
 
 
 /* USER CODE END Includes */
@@ -1574,11 +1575,100 @@ static void Lab4_StarvationLowTask(void)
 
 #endif
 
+#if LAB4_QUEUE_EXHAUSTION_TEST
+
+#define LAB4_QUEUE_LENGTH  3U
+#define LAB4_QUEUE_SENDS   10U
+
+static QueueHandle_t lab4_test_queue = NULL;
+
+static volatile uint32_t lab4_queue_sent = 0U;
+static volatile uint32_t lab4_queue_full = 0U;
+static volatile uint32_t lab4_queue_received = 0U;
+static volatile uint32_t lab4_queue_last_value = 0U;
+
+static void Lab4_QueueProducer(void)
+{
+  uint32_t item;
+
+  for (item = 1U; item <= LAB4_QUEUE_SENDS; item++)
+  {
+    BaseType_t result = xQueueSend(
+      lab4_test_queue,
+      &item,
+      0
+    );
+
+    if (result == pdPASS)
+    {
+      lab4_queue_sent++;
+    }
+    else
+    {
+      lab4_queue_full++;
+    }
+  }
+
+  vTaskDelay(pdMS_TO_TICKS(200));
+
+  printf(
+    "\r\n--- QUEUE EXHAUSTION TEST ---\r\n"
+    "Queue capacity: %lu\r\n"
+    "Send attempts: %lu\r\n"
+    "Successful sends: %lu\r\n"
+    "Failed sends (full): %lu\r\n"
+    "Received items: %lu\r\n"
+    "Last received value: %lu\r\n"
+    "Items remaining: %lu\r\n"
+    "Free heap: %lu bytes\r\n"
+    "-----------------------------\r\n",
+    (unsigned long)LAB4_QUEUE_LENGTH,
+    (unsigned long)LAB4_QUEUE_SENDS,
+    (unsigned long)lab4_queue_sent,
+    (unsigned long)lab4_queue_full,
+    (unsigned long)lab4_queue_received,
+    (unsigned long)lab4_queue_last_value,
+    (unsigned long)uxQueueMessagesWaiting(lab4_test_queue),
+    (unsigned long)xPortGetFreeHeapSize()
+  );
+
+  for (;;)
+  {
+    vTaskDelay(pdMS_TO_TICKS(1000));
+  }
+}
+
+static void Lab4_QueueConsumer(void)
+{
+  uint32_t item;
+
+  while (xQueueReceive(
+    lab4_test_queue,
+    &item,
+    0
+  ) == pdPASS)
+  {
+    lab4_queue_received++;
+    lab4_queue_last_value = item;
+  }
+
+  for (;;)
+  {
+    vTaskDelay(pdMS_TO_TICKS(1000));
+  }
+}
+
+#endif
 
 /* FreeRTOS Button task */
 static void RtosButtonTask(void *argument)
 {
   (void)argument;
+
+  #if LAB4_QUEUE_EXHAUSTION_TEST
+    Lab4_QueueProducer();
+    return;
+  #endif
 
   #if LAB4_STARVATION_TEST
     Lab4_StarvationHighTask();
@@ -1716,6 +1806,11 @@ static void RtosAdcTask(void *argument)
 static void RtosMpuTask(void *argument)
 {
   (void)argument;
+
+  #if LAB4_QUEUE_EXHAUSTION_TEST
+    Lab4_QueueConsumer();
+    return;
+  #endif
 
   #if LAB4_STARVATION_TEST
     Lab4_StarvationLowTask();
@@ -1968,6 +2063,22 @@ int main(void)
   #if !LAB4_USE_MUTEX
     xSemaphoreGive(lab4_resource);
   #endif
+
+  #endif
+
+  
+  #if LAB4_QUEUE_EXHAUSTION_TEST
+
+    lab4_test_queue = xQueueCreate(
+      LAB4_QUEUE_LENGTH,
+      sizeof(uint32_t)
+    );
+
+    if (lab4_test_queue == NULL)
+    {
+      printf("LAB4 ERROR: queue allocation failed\r\n");
+      Error_Handler();
+    }
 
   #endif
 
