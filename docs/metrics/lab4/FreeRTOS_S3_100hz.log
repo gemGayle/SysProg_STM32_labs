@@ -1,0 +1,76 @@
+========== FULL REPORT ==========
+
+--- TASK METRICS ---
+Metrics mode: FROZEN
+Target: 60000 ms
+Captured at: 60006 ms
+Snapshot delay: 6 ms
+Button lateness: n=5985 min=0 avg=0 max=0 ms
+ADC lateness: n=599 min=0 avg=0 max=0 ms
+MPU time: n=120 min=176 avg=176 max=183 ms
+MPU lateness: n=120 min=0 avg=0 max=0 ms
+UART report time: n=16 min=36 avg=69 max=214 ms
+UART report lateness: n=16 min=0 avg=16 max=90 ms
+Button time: n=5985 min=13 avg=21 max=2318 us
+ADC time: n=599 min=79 avg=80 max=84 us
+Button jitter: n=5983 min=0 avg=0 max=0 ms
+ADC jitter: n=597 min=0 avg=0 max=0 ms
+Missed periods | Button=0 ADC=0 MPU=0 UART=0
+Uptime: 60006 ms
+Missed/s | Button=0.00 ADC=0.00 MPU=0.00 UART=0.00
+
+--- TASK OCCUPANCY ---
+Measured task time: 22547 ms
+Measured task occupancy: 37.57 %
+Button: 128 ms | 0.21 %
+ADC: 48 ms | 0.08 %
+MPU: 21250 ms | 35.41 %
+UART report: 1120 ms | 1.86 %
+--------------------
+
+--- FREERTOS CPU USAGE ---
+CPU mode: FROZEN
+Button: 970 ms | 1.61 %
+UART: 699 ms | 1.16 %
+IDLE: 36208 ms | 60.34 %
+ADC: 116 ms | 0.19 %
+MPU: 20967 ms | 34.94 %
+Report: 1039 ms | 1.73 %
+Total elapsed: 60006 ms
+-------------------------
+
+--- FREERTOS KERNEL STATS ---
+Mode: FROZEN
+Scheduler selections: 18670
+SysTick hooks: 5984
+Scheduler selection avg: 26.82 us
+Scheduler selection max: 35 us
+Measured selection time: 500891 us
+----------------------------
+
+--- SYSTICK ISR STATS ---
+Mode: FROZEN
+Calls: 0
+Total: 0 us
+-------------------------
+STATUS | System=ARMED | Shock=5 | Tilt=5 | Stored=10
+
+--- EVENT LOG (10/16) ---
+1. SHOCK | time=9839 ms
+2. SHOCK | time=12839 ms
+3. SHOCK | time=16339 ms
+4. TILT | time=21839 ms
+5. TILT | time=25339 ms
+6. SHOCK | time=27839 ms
+7. TILT | time=32339 ms
+8. TILT | time=34339 ms
+9. TILT | time=37339 ms
+10. SHOCK | time=40839 ms
+-------------------------
+
+--- STACK PAINTING ---
+Reserved stack: 1024 bytes
+Painted region: 832 bytes
+Deepest modified stack depth: 216 bytes
+--------------------
+========== END REPORT ==========
