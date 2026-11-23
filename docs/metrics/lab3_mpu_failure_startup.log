@@ -1,0 +1,66 @@
+Nucleo started!
+MPU6050 self-test
+Selftest I2C: OK
+Selftest MPU6050 ID: ERROR
+SYSTEM STATE: ARMED
+System: ARMED
+Shock threshold=1300 mg | Shock count=0
+Tilt count=0
+Stored events=0 | Total events=0
+ADC=0 | Button=RELEASED | LED=ON
+MPU6050 unavailable or read error
+System: ARMED
+Shock threshold=1908 mg | Shock count=0
+Tilt count=0
+Stored events=0 | Total events=0
+ADC=2078 | Button=RELEASED | LED=ON
+MPU6050 unavailable or read error
+System: ARMED
+Shock threshold=1908 mg | Shock count=0
+Tilt count=0
+Stored events=0 | Total events=0
+ADC=2078 | Button=RELEASED | LED=ON
+MPU6050 unavailable or read error
+STATUS | System=ARMED | Shock=0 | Tilt=0 | Stored=0
+System: ARMED
+Shock threshold=1908 mg | Shock count=0
+Tilt count=0
+Stored events=0 | Total events=0
+ADC=2078 | Button=RELEASED | LED=ON
+MPU6050 unavailable or read error
+
+--- TASK METRICS ---
+Metrics mode: LIVE
+Button time: n=1531 min=0 avg=0 max=3 ms
+Button lateness: n=1531 min=0 avg=0 max=19 ms
+ADC time: n=153 min=0 avg=0 max=1 ms
+ADC lateness: n=153 min=0 avg=0 max=18 ms
+MPU time: n=30 min=0 avg=0 max=1 ms
+MPU lateness: n=30 min=0 avg=0 max=1 ms
+UART report time: n=4 min=18 avg=18 max=19 ms
+UART report lateness: n=4 min=0 avg=0 max=1 ms
+Button time: n=1531 min=89 avg=114 max=2347 us
+ADC time: n=153 min=140 avg=171 max=187 us
+Button jitter: n=1530 min=0 avg=0 max=19 ms
+ADC jitter: n=152 min=0 avg=0 max=18 ms
+Loop period: n=26801 min=519 avg=573 max=19730 us
+Missed periods | Button=5 ADC=0 MPU=0 UART=0
+Uptime: 15395 ms
+Missed/s | Button=0.32 ADC=0.00 MPU=0.00 UART=0.00
+
+--- TASK OCCUPANCY ---
+Measured task time: 6609 ms
+Measured task occupancy: 42.93 %
+Button: 175 ms | 1.13 %
+ADC: 26 ms | 0.17 %
+MPU: 3 ms | 0.02 %
+UART report: 74 ms | 0.48 %
+UART polling: 3565 ms | 23.16 %
+LED: 2764 ms | 17.95 %
+--------------------
+System: ARMED
+Shock threshold=1908 mg | Shock count=0
+Tilt count=0
+Stored events=0 | Total events=0
+ADC=2078 | Button=RELEASED | LED=ON
+MPU6050 unavailable or read error

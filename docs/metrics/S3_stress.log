@@ -1,0 +1,44 @@
+Scenario: S3 - STRESS
+Duration: 60 seconds
+System: ARMED
+Button period: 10 ms
+ADC period: 100 ms
+MPU period: 500 ms
+UART period: 3600 ms
+
+========== FULL REPORT ==========
+STATUS | System=DISARMED | Shock=5 | Tilt=5 | Stored=10
+
+--- EVENT LOG (10/16) ---
+1. SHOCK | time=4653 ms
+2. TILT | time=7153 ms
+3. SHOCK | time=10653 ms
+4. SHOCK | time=13153 ms
+5. TILT | time=15653 ms
+6. SHOCK | time=17653 ms
+7. SHOCK | time=20153 ms
+8. TILT | time=23653 ms
+9. TILT | time=55182 ms
+10. TILT | time=56683 ms
+-------------------------
+
+--- TASK METRICS ---
+Metrics mode: FROZEN
+Target: 60000 ms
+Captured at: 60000 ms
+Snapshot delay: 0 ms
+Button time: n=4134 min=0 avg=0 max=2 ms
+Button lateness: n=4134 min=0 avg=4 max=222 ms
+ADC time: n=478 min=0 avg=0 max=1 ms
+ADC lateness: n=478 min=0 avg=25 max=172 ms
+MPU time: n=119 min=153 avg=153 max=160 ms
+MPU lateness: n=119 min=0 avg=0 max=26 ms
+UART report time: n=16 min=35 avg=35 max=36 ms
+UART report lateness: n=16 min=0 avg=23 max=129 ms
+Button time: n=4134 min=95 avg=107 max=2636 us
+ADC time: n=478 min=168 avg=176 max=183 us
+Missed periods | Button=1831 ADC=101 MPU=0 UART=0
+Uptime: 60000 ms
+Missed/s | Button=30.51 ADC=1.68 MPU=0.00 UART=0.00
+--------------------
+========== END REPORT ==========

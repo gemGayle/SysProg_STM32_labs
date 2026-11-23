@@ -1,0 +1,70 @@
+Nucleo started!
+MPU6050 self-test
+Selftest I2C: OK
+Selftest MPU6050 ID: OK, ID = 0x68
+Selftest MPU6050 Init: ERROR
+Nucleo started!
+MPU6050 self-test
+Selftest I2C: OK
+Selftest MPU6050 ID: OK, ID = 0x68
+Selftest MPU6050 Init: ERROR
+System: DISARMED
+Shock threshold=1300 mg | Shock count=0
+Tilt count=0
+Stored events=0 | Total events=0
+ADC=0 | Button=RELEASED | LED=OFF
+MPU6050 unavailable or read error
+Nucleo started!
+MPU6050 self-test
+Selftest I2C: OK
+Selftest MPU6050 ID: OK, ID = 0x68
+Selftest MPU6050 Init: ERROR
+System: DISARMED
+Shock threshold=1300 mg | Shock count=0
+Tilt count=0
+Stored events=0 | Total events=0
+ADC=0 | Button=RELEASED | LED=OFF
+MPU6050 unavailable or read error
+System: DISARMED
+Shock threshold=1300 mg | Shock count=0
+Tilt count=0
+Stored events=0 | Total events=0
+ADC=0 | Button=RELEASED | LED=OFF
+MPU6050 unavailable or read error
+Unknown command. Type HELP
+System: DISARMED
+Shock threshold=1300 mg | Shock count=0
+Tilt count=0
+Stored events=0 | Total events=0
+ADC=0 | Button=RELEASED | LED=OFF
+MPU6050 unavailable or read error
+
+--- TASK METRICS ---
+Metrics mode: LIVE
+Button time: n=1267 min=0 avg=0 max=1 ms
+Button lateness: n=1267 min=0 avg=0 max=51 ms
+ADC time: n=127 min=0 avg=0 max=1 ms
+ADC lateness: n=127 min=0 avg=0 max=1 ms
+MPU time: n=25 min=0 avg=0 max=1 ms
+MPU lateness: n=25 min=0 avg=0 max=1 ms
+UART report time: n=3 min=19 avg=19 max=19 ms
+UART report lateness: n=3 min=0 avg=1 max=3 ms
+Button time: n=1267 min=91 avg=113 max=122 us
+ADC time: n=127 min=144 avg=162 max=170 us
+Button jitter: n=1266 min=0 avg=0 max=18 ms
+ADC jitter: n=126 min=0 avg=0 max=1 ms
+Loop period: n=22159 min=521 avg=573 max=20016 us
+Missed periods | Button=8 ADC=0 MPU=0 UART=0
+Uptime: 12766 ms
+Missed/s | Button=0.62 ADC=0.00 MPU=0.00 UART=0.00
+
+--- TASK OCCUPANCY ---
+Measured task time: 5450 ms
+Measured task occupancy: 42.69 %
+Button: 143 ms | 1.12 %
+ADC: 20 ms | 0.16 %
+MPU: 2 ms | 0.02 %
+UART report: 56 ms | 0.44 %
+UART polling: 2935 ms | 22.99 %
+LED: 2291 ms | 17.95 %
+--------------------

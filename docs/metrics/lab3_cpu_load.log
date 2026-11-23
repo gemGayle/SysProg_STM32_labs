@@ -1,0 +1,32 @@
+--- TASK METRICS ---
+Metrics mode: FROZEN
+Target: 60000 ms
+Captured at: 60000 ms
+Snapshot delay: 0 ms
+Button time: n=4153 min=0 avg=0 max=1 ms
+Button lateness: n=4153 min=0 avg=4 max=152 ms
+ADC time: n=480 min=0 avg=0 max=1 ms
+ADC lateness: n=480 min=0 avg=24 max=110 ms
+MPU time: n=119 min=154 avg=154 max=155 ms
+MPU lateness: n=119 min=0 avg=0 max=0 ms
+UART report time: n=16 min=35 avg=35 max=36 ms
+UART report lateness: n=16 min=0 avg=22 max=99 ms
+Button time: n=4153 min=89 avg=113 max=122 us
+ADC time: n=480 min=156 avg=176 max=188 us
+Button jitter: n=4152 min=0 avg=4 max=152 ms
+ADC jitter: n=479 min=0 avg=24 max=110 ms
+Loop period: n=71751 min=519 avg=834 max=154680 us
+Missed periods | Button=1825 ADC=7 MPU=0 UART=0
+Uptime: 60000 ms
+Missed/s | Button=30.41 ADC=0.11 MPU=0.00 UART=0.00
+
+--- TASK OCCUPANCY ---
+Measured task time: 36380 ms
+Measured task occupancy: 60.63 %
+Button: 470 ms | 0.78 %
+ADC: 84 ms | 0.14 %
+MPU: 18322 ms | 30.53 %
+UART report: 569 ms | 0.94 %
+UART polling: 9528 ms | 15.88 %
+LED: 7404 ms | 12.34 %
+--------------------

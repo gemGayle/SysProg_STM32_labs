@@ -1,0 +1,36 @@
+Scenario: S2 - NORMAL
+Duration: 60 seconds
+System: ARMED
+Button period: 10 ms
+ADC period: 100 ms
+MPU period: 500 ms
+UART period: 3600 ms
+
+========== FULL REPORT ==========
+STATUS | System=ARMED | Shock=1 | Tilt=1 | Stored=2
+
+--- EVENT LOG (2/16) ---
+1. SHOCK | time=7653 ms
+2. TILT | time=18653 ms
+-------------------------
+
+--- TASK METRICS ---
+Metrics mode: FROZEN
+Target: 60000 ms
+Captured at: 60000 ms
+Snapshot delay: 0 ms
+Button time: n=4162 min=0 avg=0 max=2 ms
+Button lateness: n=4162 min=0 avg=4 max=155 ms
+ADC time: n=480 min=0 avg=0 max=0 ms
+ADC lateness: n=480 min=0 avg=24 max=110 ms
+MPU time: n=119 min=153 avg=153 max=160 ms
+MPU lateness: n=119 min=0 avg=0 max=0 ms
+UART report time: n=16 min=35 avg=35 max=35 ms
+UART report lateness: n=16 min=0 avg=22 max=100 ms
+Button time: n=4162 min=95 avg=103 max=2335 us
+ADC time: n=480 min=167 avg=176 max=182 us
+Missed periods | Button=1817 ADC=114 MPU=0 UART=0
+Uptime: 60000 ms
+Missed/s | Button=30.28 ADC=1.90 MPU=0.00 UART=0.00
+--------------------
+========== END REPORT ==========
