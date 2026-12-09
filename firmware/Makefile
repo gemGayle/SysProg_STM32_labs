@@ -22,7 +22,7 @@ TARGET = firmware
 # debug build?
 DEBUG = 1
 # optimization
-OPT = -Og
+OPT = -Os
 
 
 #######################################
@@ -36,9 +36,17 @@ BUILD_DIR = build
 ######################################
 # C sources
 C_SOURCES =  \
+Middlewares/FreeRTOS-Kernel/tasks.c \
+Middlewares/FreeRTOS-Kernel/queue.c \
+Middlewares/FreeRTOS-Kernel/list.c \
+Middlewares/FreeRTOS-Kernel/portable/MemMang/heap_4.c \
+Middlewares/FreeRTOS-Kernel/portable/GCC/ARM_CM0/port.c \
+Middlewares/FreeRTOS-Kernel/portable/GCC/ARM_CM0/portasm.c \
 Platform/Src/soft_i2c.c \
 Devices/Src/mpu6050.c \
 Core/Src/main.c \
+Сore/Src/hal_timebase_tim17.c \
+Core/Src/freertos_hooks.c \
 Core/Src/gpio.c \
 Core/Src/adc.c \
 Core/Src/i2c.c \
@@ -130,6 +138,8 @@ AS_INCLUDES =
 
 # C includes
 C_INCLUDES =  \
+-IMiddlewares/FreeRTOS-Kernel/include \
+-IMiddlewares/FreeRTOS-Kernel/portable/GCC/ARM_CM0 \
 -IPlatform/Inc \
 -IDevices/Inc \
 -ICore/Inc \

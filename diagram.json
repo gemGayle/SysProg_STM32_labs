@@ -39,7 +39,8 @@
     [ "logic1:D2", "nucleo:PA2", "blue", [] ],
     [ "btn1:2.r", "nucleo:GND.5", "black", [ "v-38.6", "h-0.2", "v-19.2" ] ],
     [ "nucleo:PA6", "logic1:D3", "green", [ "h26.15", "v-19.2" ] ],
-    [ "nucleo:PA7", "logic1:D4", "green", [ "h35.75", "v-19.2" ] ]
+    [ "nucleo:PA7", "logic1:D4", "green", [ "h35.75", "v-19.2" ] ],
+    [ "nucleo:PA8", "logic1:D5", "purple", [] ]
   ],
   "dependencies": {}
 }

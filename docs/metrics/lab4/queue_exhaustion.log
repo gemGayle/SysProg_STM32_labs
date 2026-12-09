@@ -1,0 +1,10 @@
+﻿--- QUEUE EXHAUSTION TEST ---
+Queue capacity: 3
+Send attempts: 10
+Successful sends: 3
+Failed sends (full): 7
+Received items: 3
+Last received value: 3
+Items remaining: 0
+Free heap: 336 bytes
+-----------------------------

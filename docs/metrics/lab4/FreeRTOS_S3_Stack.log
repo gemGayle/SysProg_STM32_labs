@@ -1,0 +1,9 @@
+--- FreeRTOS MEMORY ---
+Free heap: 440 bytes
+Minimum free heap: 440 bytes
+Report stack free: 724 bytes
+Button stack free: 248 bytes
+ADC stack free: 296 bytes
+MPU stack free: 376 bytes
+UART stack free: 276 bytes
+----------------------

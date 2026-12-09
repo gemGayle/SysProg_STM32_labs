@@ -1,0 +1,13 @@
+﻿--- PRIORITY INVERSION TEST ---
+Mode: BINARY SEMAPHORE
+High wait: 35405 us
+Low resource hold: 35395 us
+Medium CPU work: 30002 us
+-------------------------------
+
+--- PRIORITY INVERSION TEST ---
+Mode: MUTEX
+High wait: 5308 us
+Low resource hold: 5279 us
+Medium CPU work: 30002 us
+-------------------------------

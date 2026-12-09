@@ -1,0 +1,70 @@
+========== FULL REPORT ==========
+STATUS | System=ARMED | Shock=5 | Tilt=5 | Stored=10
+
+--- EVENT LOG (10/16) ---
+1. SHOCK | time=847 ms
+2. TILT | time=9844 ms
+3. TILT | time=13344 ms
+4. SHOCK | time=16844 ms
+5. SHOCK | time=25344 ms
+6. SHOCK | time=28344 ms
+7. TILT | time=34344 ms
+8. TILT | time=37844 ms
+9. SHOCK | time=41844 ms
+10. TILT | time=46844 ms
+-------------------------
+
+--- TASK METRICS ---
+Metrics mode: FROZEN
+Target: 60000 ms
+Captured at: 60005 ms
+Snapshot delay: 5 ms
+Button lateness: n=5985 min=0 avg=0 max=3 ms
+ADC lateness: n=599 min=0 avg=0 max=0 ms
+MPU time: n=120 min=178 avg=179 max=187 ms
+MPU lateness: n=120 min=0 avg=0 max=0 ms
+UART report time: n=16 min=36 avg=71 max=218 ms
+UART report lateness: n=16 min=0 avg=18 max=100 ms
+Button time: n=5985 min=13 avg=21 max=2326 us
+ADC time: n=599 min=79 avg=79 max=84 us
+Button jitter: n=5984 min=0 avg=0 max=3 ms
+ADC jitter: n=598 min=0 avg=0 max=0 ms
+Missed periods | Button=0 ADC=0 MPU=0 UART=0
+Uptime: 60005 ms
+Missed/s | Button=0.00 ADC=0.00 MPU=0.00 UART=0.00
+
+--- TASK OCCUPANCY ---
+Measured task time: 22868 ms
+Measured task occupancy: 38.11 %
+Button: 129 ms | 0.21 %
+ADC: 47 ms | 0.07 %
+MPU: 21545 ms | 35.90 %
+UART report: 1147 ms | 1.91 %
+--------------------
+
+--- FREERTOS CPU USAGE ---
+CPU mode: FROZEN
+Button: 969 ms | 1.61 %
+IDLE: 35982 ms | 59.96 %
+UART: 642 ms | 1.07 %
+ADC: 113 ms | 0.18 %
+MPU: 21246 ms | 35.40 %
+Report: 1046 ms | 1.74 %
+Total elapsed: 60005 ms
+-------------------------
+
+--- FREERTOS KERNEL STATS ---
+Mode: FROZEN
+Scheduler selections: 23233
+SysTick hooks: 59844
+Scheduler selection avg: 26.76 us
+Scheduler selection max: 38 us
+Measured selection time: 621767 us
+----------------------------
+
+--- SYSTICK ISR STATS ---
+Mode: FROZEN
+Calls: 0
+Total: 0 us
+-------------------------
+========== END REPORT ==========

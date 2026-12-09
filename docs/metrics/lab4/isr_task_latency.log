@@ -1,0 +1,18 @@
+﻿ISR TO TASK LATENCY
+Platform: STM32C031C6, FreeRTOS
+Duration: 60 s
+Source: TIM17 interrupt, every 10 ms
+Target: Button task, priority 4
+Timer: TIM16, 1 MHz
+
+--- ISR TO TASK LATENCY ---
+Samples: 5984
+Minimum: 71 us
+Average: 75 us
+Maximum: 91 us
+Coalesced notifications: 0
+---------------------------
+
+Measurement interval:
+From TIM16 timestamp inside TIM17 ISR
+to return from ulTaskNotifyTake() in Button task.
